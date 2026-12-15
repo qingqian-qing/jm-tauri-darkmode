@@ -1,0 +1,61 @@
+name: android-debug
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "jm/**"
+      - ".github/workflows/android-debug.yml"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android components
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;29.0.13846066"
+          yes | sdkmanager --licenses
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+        working-directory: jm
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2.9.6" --locked
+
+      - name: Build arm64 debug APK
+        run: cargo tauri android build --debug --apk --target aarch64 --ci
+        working-directory: jm
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.13846066
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jm-android-debug-apk
+          path: jm/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
