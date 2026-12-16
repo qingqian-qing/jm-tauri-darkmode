@@ -154,6 +154,13 @@ function imageString(value: unknown): string {
   return "";
 }
 
+function firstImage(...values: unknown[]): unknown {
+  for (const value of values) {
+    if (imageString(value)) return value;
+  }
+  return undefined;
+}
+
 export function resolveImage(value: unknown, context: AcfanImageContext = {}): string {
   const raw = imageString(value);
   if (!raw) return "";
@@ -216,11 +223,24 @@ export function normalizeVideo(
   const title = pickString(raw, ["title", "videoTitle", "videoName", "name"]);
   if (!id || !title) return null;
   const cover = resolveImage(
-    raw.verticalImg ?? raw.verticalCoverImg ?? raw.poster ?? raw.coverImg ?? raw.coverPicture ?? raw.cover,
+    firstImage(
+      raw.verticalImg,
+      raw.verticalCoverImg,
+      raw.poster,
+      raw.coverImg,
+      raw.coverPicture,
+      raw.cover,
+    ),
     context,
   );
   const banner = resolveImage(
-    raw.coverImg ?? raw.horizontalImg ?? raw.banner ?? raw.backImg ?? raw.verticalImg,
+    firstImage(
+      raw.coverImg,
+      raw.horizontalImg,
+      raw.banner,
+      raw.backImg,
+      raw.verticalImg,
+    ),
     context,
   );
   const tags = pickStringList(raw.tagTitles ?? raw.tags ?? raw.classifyTitles ?? raw.tagList);
@@ -428,7 +448,7 @@ function normalizePostObject(object: Json, context: AcfanImageContext): AcfanPos
       video = {
         path,
         authKey: pickString(v, ["authKey", "auth_key"]),
-        cover: resolveImage(v.coverImg ?? v.cover ?? v.poster, context),
+        cover: resolveImage(firstImage(v.coverImg, v.cover, v.poster), context),
         title: pickString(v, ["title", "videoTitle", "name"]),
         width: pickNumber(v, ["width", "videoWidth"]),
         height: pickNumber(v, ["height", "videoHeight"]),

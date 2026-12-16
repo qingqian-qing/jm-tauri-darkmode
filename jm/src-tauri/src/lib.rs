@@ -3222,7 +3222,7 @@ async fn acfan_image_cache(url: String, app: tauri::AppHandle) -> Result<String,
     let ext = std::path::Path::new(clean_url)
         .extension()
         .and_then(|s| s.to_str())
-        .map(|s| sanitize_path_component(s))
+        .map(|s| sanitize_path_component(s.split('_').next().unwrap_or(s)))
         .filter(|s| !s.is_empty() && s.len() <= 8)
         .unwrap_or_else(|| "jpg".to_string());
     let out_path = image_dir.join(format!("{}.{}", md5_hex(&url), ext));
@@ -3929,6 +3929,9 @@ fn mime_from_path(path: &std::path::Path) -> &'static str {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
         _ => "application/octet-stream",
     }
 }

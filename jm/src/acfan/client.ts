@@ -553,6 +553,7 @@ type SendOptions = {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   auth?: boolean;
+  includeAuthHeader?: boolean;
   isSensitive?: boolean;
   travelerKey?: string;
   noRetry?: boolean;
@@ -580,7 +581,12 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
   const bodyText = options.body !== undefined
     ? (typeof options.body === "string" ? options.body : stableJson(options.body))
     : undefined;
-  const { headers, timestamp } = await buildHeaders(method, path, needsAuth, options.isSensitive ? bodyText : undefined);
+  const { headers, timestamp } = await buildHeaders(
+    method,
+    path,
+    needsAuth || Boolean(options.includeAuthHeader),
+    options.isSensitive ? bodyText : undefined,
+  );
   const response = await rawHttp(method, url, headers, bodyText);
   const refreshHeader = response.headers["refresh-authorization"];
   if (response.status === 301 && refreshHeader) {
@@ -705,6 +711,7 @@ export async function acfanLogin(accountInput: string, password: string): Promis
       method: "POST",
       body: encryptedBody,
       auth: false,
+      includeAuthHeader: Boolean(accessToken),
       isSensitive: true,
     });
     const token = accessTokenIn(response.value);
