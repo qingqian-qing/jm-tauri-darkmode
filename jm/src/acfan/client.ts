@@ -734,6 +734,56 @@ export async function acfanLogin(accountInput: string, password: string): Promis
   }
 }
 
+export async function acfanRegister(accountInput: string, password: string): Promise<string> {
+  initSessionIdentity();
+  const account = accountInput.trim();
+  if (!/^[A-Za-z0-9]{6,12}$/.test(account)) {
+    throw new AcfanError("账号需为 6–12 位英文字母或数字");
+  }
+  if (password.length < 6 || password.length > 20) {
+    throw new AcfanError("密码需为 6–20 位");
+  }
+  const publicKeyPayload = await send("user/public-key/v1", { auth: false });
+  const publicKey = firstString(publicKeyPayload.value, ["publicKey", "public_key"]);
+  if (!publicKey) throw new AcfanError("获取平台公钥失败");
+  const encryptedBody = await encryptParameters({ account, password }, publicKey);
+  let hasGuest = Boolean(accessToken);
+  if (!hasGuest) {
+    try {
+      await ensureGuestSession();
+      hasGuest = Boolean(accessToken);
+    } catch {
+      // Public registration still works without a guest session.
+    }
+  }
+  const path = hasGuest ? "user/register/v2" : "user/public/register/v2";
+  const response = await send(path, {
+    method: "POST",
+    body: encryptedBody,
+    auth: hasGuest,
+    includeAuthHeader: hasGuest,
+    isSensitive: true,
+  });
+  const token = accessTokenIn(response.value);
+  if (token) {
+    accessToken = token;
+    accountName = account;
+    const value = response.value && typeof response.value === "object" ? (response.value as Json) : null;
+    if (typeof value?.signKey === "string" && value.signKey) {
+      signKey = value.signKey;
+      signKeyAt = Date.now();
+      signKeyToken = accessToken;
+      writeStored(SIGN_KEY_STORAGE_KEY, signKey);
+    }
+    writeStored(TOKEN_STORAGE_KEY, accessToken);
+    writeStored(ACCOUNT_STORAGE_KEY, accountName);
+    return accountName;
+  }
+  // Some server versions return an empty success payload after registration;
+  // log in with the same credentials to obtain the session.
+  return acfanLogin(account, password);
+}
+
 export function acfanLogout(): void {
   invalidateSession();
   baseUrl = null;
