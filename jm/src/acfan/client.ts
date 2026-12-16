@@ -454,7 +454,12 @@ async function rawHttp(
   return { status: response.status, headers: responseHeaders, body: await response.text() };
 }
 
-async function discoverBase(): Promise<string> {
+let discovery: Promise<string> | undefined;
+function discoverBase(): Promise<string> {
+  return discovery ??= resolveBase().finally(() => { discovery = undefined; });
+}
+
+async function resolveBase(): Promise<string> {
   if (baseUrl && Date.now() - baseFetchedAt < 30 * 60 * 1000) return baseUrl;
   let discovered: string | null = null;
   try {
@@ -557,6 +562,7 @@ type SendOptions = {
   isSensitive?: boolean;
   travelerKey?: string;
   noRetry?: boolean;
+  attempt?: number;
 };
 
 async function send(path: string, options: SendOptions = {}): Promise<AcfanPayload> {
@@ -587,7 +593,21 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
     needsAuth || Boolean(options.includeAuthHeader),
     options.isSensitive ? bodyText : undefined,
   );
-  const response = await rawHttp(method, url, headers, bodyText);
+  const attempt = options.attempt ?? 0;
+  let response: AcfanHttpResponse;
+  try {
+    response = await rawHttp(method, url, headers, bodyText);
+    if ([408, 502, 503, 504].includes(response.status)) throw new Error("transient");
+  } catch {
+    // Rebuild the timestamp and signature, but never replay a write.
+    if (method === "GET" && attempt < 2 && (!headers.aut || headers.aut === accessToken)) {
+      await new Promise(resolve => setTimeout(resolve, attempt ? 800 : 250));
+      if (headers.aut && headers.aut !== accessToken) throw new AcfanError("账号已切换");
+      return send(path, { ...options, attempt: attempt + 1 });
+    }
+    throw new AcfanError(method === "GET" ? "连接 AcFan 失败，请检查网络后重试。" : "连接中断，请先确认操作是否成功。");
+  }
+  if (headers.aut && headers.aut !== accessToken) throw new AcfanError("会话已更新，请重试。");
   const refreshHeader = response.headers["refresh-authorization"];
   if (response.status === 301 && refreshHeader) {
     accessToken = refreshHeader.trim();
@@ -836,22 +856,25 @@ export async function buildAcfanPlaybackUrl(
   path: string,
   authKey: string,
   domain?: string | null,
+  refresh = false,
 ): Promise<string> {
   initSessionIdentity();
   if (!accessToken) await ensureGuestSession();
-  await syncServerTime();
-  const key = await ensureSignKey();
-  const base = await discoverBase();
+  if (refresh) signKeyAt = 0;
+  const [, key, base] = await Promise.all([syncServerTime(refresh), ensureSignKey(), discoverBase()]);
+  const token = accessToken;
+  if (!token || signKeyToken !== token) throw new AcfanError("登录状态已变化，请重试");
   const ts = Math.floor((Date.now() + timeOffsetMs) / 1000);
   const nonce = crypto.randomUUID
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const cleanDomain = (domain ?? "").trim();
-  const source = `${path}${accessToken}${ts}${nonce}${cleanDomain ? `domain=${cleanDomain}` : ""}`;
+  const source = `${path}${token}${ts}${nonce}${cleanDomain ? `domain=${cleanDomain}` : ""}`;
   const sign = await hmacSha256Hex(key, source);
+  if (accessToken !== token) throw new AcfanError("登录状态已变化，请重试");
   const params = new URLSearchParams({
     path,
-    token: accessToken,
+    token,
     ts: String(ts),
     nonce,
     sign,

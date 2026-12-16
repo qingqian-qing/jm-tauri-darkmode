@@ -10,46 +10,127 @@ type AcfanVideoPlayerProps = {
 
 export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const position = useRef(0);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [buffering, setBuffering] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
     setPlayerError(null);
+    setBuffering(false);
     if (!video || !props.src) return;
+    const src = props.src;
     let hls: Hls | null = null;
-
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = props.src;
-      void video.play().catch(() => {});
-    } else if (Hls.isSupported()) {
-      hls = new Hls({
+    let timer: number | undefined;
+    let native = false;
+    let recovered = false;
+    let stopped = false;
+    const canNative = !!video.canPlayType("application/vnd.apple.mpegurl");
+    const ready = () => {
+      window.clearTimeout(timer);
+      setBuffering(false);
+    };
+    const fail = (message: string) => {
+      stopped = true;
+      ready();
+      hls?.destroy();
+      hls = null;
+      video.pause();
+      setPlayerError(message);
+    };
+    const play = () => {
+      if (!stopped) void video.play().catch(() => {
+        // WebView may require a user gesture. Keep native controls accessible.
+        if (!stopped && video.paused && video.readyState >= 2) ready();
+      });
+    };
+    const wait = () => {
+      if (stopped) return;
+      setBuffering(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (video.readyState >= 3) ready();
+        else fallback();
+      }, 25000);
+    };
+    const nativeError = () => {
+      if (!stopped && native && video.error) fail("原生播放失败，请切换线路或重试");
+    };
+    const fallback = () => {
+      if (stopped) return;
+      if (native || !canNative) return fail("播放失败，请切换线路或重试");
+      hls?.destroy();
+      hls = null;
+      native = true;
+      wait();
+      video.src = src;
+      play();
+    };
+    const remember = () => {
+      if (video.currentTime > 0) position.current = video.currentTime;
+    };
+    const restore = () => {
+      if (native && position.current > 0 && position.current < video.duration) {
+        video.currentTime = position.current;
+      }
+    };
+    video.addEventListener("timeupdate", remember);
+    video.addEventListener("loadedmetadata", restore);
+    video.addEventListener("waiting", wait);
+    video.addEventListener("canplay", ready);
+    video.addEventListener("playing", ready);
+    video.addEventListener("error", nativeError);
+    wait();
+    // Android WebView may advertise HLS even when its native decoder cannot
+    // load the signed playlist. Prefer MSE, with one native fallback.
+    if (Hls.isSupported()) {
+      const engine = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: 30,
-        backBufferLength: 30,
+        startPosition: position.current || -1,
+        maxBufferLength: 45,
+        maxMaxBufferLength: 90,
+        backBufferLength: 15,
+        capLevelToPlayerSize: true,
+        debug: false,
       });
-      hls.loadSource(props.src);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          hls?.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls?.recoverMediaError();
+      hls = engine;
+      engine.on(Hls.Events.MEDIA_ATTACHED, () => {
+        if (!recovered) engine.loadSource(src);
+        else play();
+      });
+      engine.on(Hls.Events.MANIFEST_PARSED, play);
+      engine.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal || stopped || native) return;
+        const status = data.response?.code;
+        if (status === 401 || status === 403) {
+          fail("播放授权无效或已过期，请检查账号权限后重试");
+        } else if (!recovered && data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          recovered = true;
+          wait();
+          engine.recoverMediaError();
         } else {
-          setPlayerError("视频加载失败，请切换线路或重试");
+          // hls.js already retries transient network errors before fatal.
+          fallback();
         }
       });
-      void video.play().catch(() => {});
+      engine.attachMedia(video);
+    } else if (canNative) {
+      fallback();
     } else {
-      setPlayerError("当前设备不支持 HLS 播放");
+      fail("当前设备不支持 HLS 播放");
     }
 
     return () => {
-      if (hls) {
-        hls.destroy();
-        hls = null;
-      }
+      stopped = true;
+      window.clearTimeout(timer);
+      video.removeEventListener("timeupdate", remember);
+      video.removeEventListener("loadedmetadata", restore);
+      video.removeEventListener("waiting", wait);
+      video.removeEventListener("canplay", ready);
+      video.removeEventListener("playing", ready);
+      video.removeEventListener("error", nativeError);
+      hls?.destroy();
       video.removeAttribute("src");
       video.load();
     };
@@ -64,8 +145,13 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
         className="aspect-video w-full bg-black"
         controls
         playsInline
-        preload="metadata"
+        preload="auto"
       />
+      {buffering && !props.loading && !error ? (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-white">
+          <span className="rounded bg-black/60 px-3 py-1">正在缓冲…</span>
+        </div>
+      ) : null}
       {props.loading || error ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-4 text-center text-white">
           {props.loading ? (

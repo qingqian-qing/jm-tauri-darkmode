@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Heart, MessageCircle, Play, Send, UserRound } from "lucide-react";
 
 import Loading from "../components/Loading";
@@ -26,8 +26,9 @@ function errorText(error: unknown): string {
 export default function VideoDetailPage() {
   const params = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const initialId = params.id ?? "";
-  const [videoId, setVideoId] = useState(initialId);
+  const location = useLocation();
+  const videoId = params.id ?? "";
+  const [reload, setReload] = useState(0);
   const [detail, setDetail] = useState<AcfanDetail | null>(null);
   const [episodes, setEpisodes] = useState<AcfanEpisode[]>([]);
   const [cdnLines, setCdnLines] = useState<AcfanCdnLine[]>([]);
@@ -38,6 +39,7 @@ export default function VideoDetailPage() {
   const [playLoading, setPlayLoading] = useState(false);
   const [playError, setPlayError] = useState<string | null>(null);
   const [playKey, setPlayKey] = useState(0);
+  const lastRetry = useRef(0);
   const [comments, setComments] = useState<AcfanComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentRefresh, setCommentRefresh] = useState(0);
@@ -47,9 +49,7 @@ export default function VideoDetailPage() {
   const [account, setAccount] = useState(() => acfanMe());
   const [loginOpen, setLoginOpen] = useState(false);
 
-  useEffect(() => {
-    setVideoId(initialId);
-  }, [initialId]);
+  const selectedDomain = cdnLines.find((item) => item.id === cdnId)?.domain || "";
 
   useEffect(() => {
     if (!videoId) return;
@@ -57,9 +57,11 @@ export default function VideoDetailPage() {
     setLoading(true);
     setError("");
     setDetail(null);
-    setEpisodes([]);
+    setEpisodes((previous) => previous.some((item) => item.id === videoId) ? previous : []);
     setCdnLines([]);
     setCdnId("");
+    setCommentError("");
+    setCommentText("");
     void (async () => {
       try {
         const payload = await acfanRequest("video/getVideoById", { query: { videoId } });
@@ -68,19 +70,23 @@ export default function VideoDetailPage() {
         const normalized = normalizeDetail(payload.value, ctx);
         if (!normalized) throw new Error("视频详情解析失败");
         setDetail(normalized);
-        setEpisodes((previous) => (normalized.episodes.length > 1 || previous.length === 0 ? normalized.episodes : previous));
-        let lines = normalized.cdnList;
-        if (!lines.length) {
+        setEpisodes((previous) => {
+          const next = [...new Map(normalized.episodes.map((item) => [item.id, item])).values()];
+          return previous.length > next.length ? previous : next;
+        });
+        setLoading(false);
+        // Start on the service default immediately. Optional line discovery
+        // must not hold up playback or replace an already playing source.
+        if (normalized.cdnList.length) {
+          setCdnLines(normalized.cdnList);
+        } else if (normalized.canWatch) {
           try {
             const linePayload = await acfanRequest("video/cdn/cdnList", { auth: true });
-            if (!cancelled) lines = normalizeCdnLines(linePayload.value);
+            if (!cancelled) setCdnLines(normalizeCdnLines(linePayload.value));
           } catch {
             // Playback can still work with the default line.
           }
         }
-        if (cancelled) return;
-        setCdnLines(lines);
-        setCdnId(lines[0]?.id ?? "");
       } catch (e) {
         if (!cancelled) setError(errorText(e));
       } finally {
@@ -90,7 +96,7 @@ export default function VideoDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, account.account, reload]);
 
   useEffect(() => {
     if (!videoId) return;
@@ -117,7 +123,7 @@ export default function VideoDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [videoId, commentRefresh]);
+  }, [videoId, commentRefresh, account.account]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,16 +137,17 @@ export default function VideoDetailPage() {
     if (!path || !detail.canWatch) {
       setPlayUrl(null);
       setPlayLoading(false);
-      setPlayError("当前视频没有可用播放源");
+      setPlayError(detail.canWatch ? "当前视频没有可用播放源" : "当前账号没有此视频的播放权限");
       return;
     }
-    const line = cdnLines.find((item) => item.id === cdnId) ?? cdnLines[0];
     setPlayLoading(true);
     setPlayError(null);
     setPlayUrl(null);
     void (async () => {
       try {
-        const url = await buildAcfanPlaybackUrl(path, detail.authKey, line?.domain);
+        const refresh = lastRetry.current !== playKey;
+        lastRetry.current = playKey;
+        const url = await buildAcfanPlaybackUrl(path, detail.authKey, selectedDomain, refresh);
         if (!cancelled) setPlayUrl(url);
       } catch (e) {
         if (!cancelled) setPlayError(errorText(e));
@@ -151,7 +158,7 @@ export default function VideoDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [detail, cdnLines, cdnId, playKey]);
+  }, [detail, selectedDomain, playKey]);
 
   const submitComment = async () => {
     const content = commentText.trim();
@@ -203,7 +210,31 @@ export default function VideoDetailPage() {
         {error ? (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700">
             {error}
+            <button type="button" className="ml-3 underline" onClick={() => setReload((n) => n + 1)}>重试</button>
           </div>
+        ) : null}
+
+        {episodes.length > 1 ? (
+          <section className="rounded-lg border border-zinc-200 bg-surface p-3">
+            <h2 className="mb-2 text-sm font-medium">选集 · 共 {episodes.length} 集</h2>
+            <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+              {episodes.map((episode) => (
+                <button
+                  key={episode.id}
+                  type="button"
+                  aria-pressed={episode.id === videoId}
+                  disabled={episode.id === videoId || commentBusy}
+                  onClick={() => {
+                    setLoading(true);
+                    navigate(`/video/${encodeURIComponent(episode.id)}`, { replace: true, state: location.state });
+                  }}
+                  className={`rounded-md px-3 py-2 text-xs ${episode.id === videoId ? "bg-accent text-accent-fg" : "bg-zinc-100 text-zinc-600"}`}
+                >
+                  {episode.title}
+                </button>
+              ))}
+            </div>
+          </section>
         ) : null}
 
         {loading ? (
@@ -211,16 +242,17 @@ export default function VideoDetailPage() {
         ) : detail ? (
           <>
             <AcfanVideoPlayer
+              key={videoId}
               src={playUrl}
               loading={playLoading}
               error={playError}
-              onRetry={() => setPlayKey((value) => value + 1)}
+              onRetry={detail.canWatch ? () => setPlayKey((value) => value + 1) : undefined}
             />
 
-            {cdnLines.length > 1 ? (
+            {detail.canWatch && cdnLines.some((line) => line.domain) ? (
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 <span className="flex-none text-[11px] text-zinc-500">线路</span>
-                {cdnLines.map((line) => (
+                {[{ id: "", name: "默认" }, ...cdnLines.filter((line) => line.domain)].map((line) => (
                   <button
                     key={line.id}
                     type="button"
@@ -241,6 +273,7 @@ export default function VideoDetailPage() {
             <section className="rounded-lg border border-zinc-200 bg-surface p-4 shadow-sm">
               <div className="flex gap-3">
                 <AcfanImage
+                  zoomable
                   src={detail.cover || detail.banner}
                   alt={detail.title}
                   thumb={false}
@@ -265,45 +298,12 @@ export default function VideoDetailPage() {
                       {detail.commentCount}
                     </span>
                   </div>
-                  {detail.tags.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {detail.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-pill bg-zinc-100 px-2 py-0.5 text-[10px] text-zinc-600"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
                 </div>
               </div>
               {detail.synopsis ? (
                 <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-6 text-zinc-700">
                   {detail.synopsis}
                 </p>
-              ) : null}
-              {episodes.length > 1 ? (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-100 pt-3">
-                  {episodes.map((episode) => (
-                    <button
-                      key={episode.id}
-                      type="button"
-                      onClick={() => {
-                        if (episode.id !== videoId) setVideoId(episode.id);
-                      }}
-                      className={[
-                        "rounded-pill px-2.5 py-1 text-[11px] transition-colors",
-                        episode.id === videoId
-                          ? "bg-accent font-medium text-accent-fg"
-                          : "bg-zinc-100 text-zinc-600 hover:text-zinc-900",
-                      ].join(" ")}
-                    >
-                      {episode.title}
-                    </button>
-                  ))}
-                </div>
               ) : null}
             </section>
 

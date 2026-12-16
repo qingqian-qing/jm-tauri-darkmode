@@ -46,12 +46,12 @@ export default function AcfanCommunityPanel(props: Props) {
 
   const loadPage = useCallback(
     async (page: number, append: boolean) => {
+      const seq = ++requestSeq.current;
       if (scope === "following" && !props.account.loggedIn) {
         setPosts([]);
         setLoading(false);
         return;
       }
-      const seq = ++requestSeq.current;
       if (append) setLoadingMore(true);
       else setLoading(true);
       setError("");
@@ -72,8 +72,11 @@ export default function AcfanCommunityPanel(props: Props) {
       } catch (e) {
         if (seq !== requestSeq.current) return;
         setError(errorText(e));
-        setLoading(false);
-        setLoadingMore(false);
+      } finally {
+        if (seq === requestSeq.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [scope, sort, props.account.loggedIn],
@@ -81,7 +84,7 @@ export default function AcfanCommunityPanel(props: Props) {
 
   useEffect(() => {
     setPosts([]);
-    void loadPage(1, false).finally(() => setLoading(false));
+    void loadPage(1, false);
   }, [loadPage, refreshKey]);
 
   const refresh = () => {
@@ -338,6 +341,7 @@ export default function AcfanCommunityPanel(props: Props) {
                     <AcfanImage
                       key={`${post.id}-${index}`}
                       src={image}
+                      zoomable
                       alt={`动态图片 ${index + 1}`}
                       thumb
                       className="aspect-square w-full rounded-md object-cover"

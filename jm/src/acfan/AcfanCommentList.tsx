@@ -27,6 +27,7 @@ function CommentRow(props: { comment: AcfanComment; nested?: boolean }) {
                   key={`${comment.id}-img-${index}`}
                   src={image}
                   alt="评论图片"
+                  zoomable
                   thumb
                   className="h-16 w-16 rounded-md object-cover"
                 />

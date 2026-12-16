@@ -66,7 +66,7 @@ export default function CommunityPostPage() {
     return () => {
       cancelled = true;
     };
-  }, [postId]);
+  }, [postId, account.account]);
 
   useEffect(() => {
     if (!postId) return;
@@ -93,7 +93,7 @@ export default function CommunityPostPage() {
     return () => {
       cancelled = true;
     };
-  }, [postId, commentRefresh]);
+  }, [postId, commentRefresh, account.account]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +112,7 @@ export default function CommunityPostPage() {
     setPlayLoading(true);
     void (async () => {
       try {
-        const url = await buildAcfanPlaybackUrl(video.path, video.authKey);
+        const url = await buildAcfanPlaybackUrl(video.path, video.authKey, undefined, playKey > 0);
         if (!cancelled) setPlayUrl(url);
       } catch (e) {
         if (!cancelled) setPlayError(errorText(e));
@@ -123,7 +123,7 @@ export default function CommunityPostPage() {
     return () => {
       cancelled = true;
     };
-  }, [post, playKey]);
+  }, [post?.video, playKey]);
 
   const toggleLike = async () => {
     if (!post) return;
@@ -229,6 +229,7 @@ export default function CommunityPostPage() {
                     <AcfanImage
                       key={`post-img-${index}`}
                       src={image}
+                      zoomable
                       alt={`动态图片 ${index + 1}`}
                       thumb
                       className="aspect-square w-full rounded-md object-cover"

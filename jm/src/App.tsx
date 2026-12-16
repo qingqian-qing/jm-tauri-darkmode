@@ -594,6 +594,14 @@ function ReadingRoute(props: { session: Session }) {
 }
 
 function AppRoutes() {
+  const location = useLocation();
+  const overlay = location.pathname.startsWith("/video/") && location.state?.fromVideoHome === true;
+  useEffect(() => {
+    if (!overlay) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [overlay]);
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -790,7 +798,9 @@ function AppRoutes() {
   }
 
   return (
-    <Routes>
+    <>
+    <div inert={overlay || undefined} style={overlay ? { visibility: "hidden" } : undefined}>
+    <Routes location={overlay ? "/home/video" : location}>
       <Route path="/login" element={<LoginRoute session={session} onLoggedIn={onLoggedIn} />} />
       <Route
         path="/home/*"
@@ -812,29 +822,28 @@ function AppRoutes() {
           </RequireSession>
         }
       />
-      <Route
-        path="/video/:id"
-        element={
-          <RequireSession session={session}>
-            <Suspense fallback={<Loading className="min-h-screen" label="正在打开视频" />}>
-              <VideoDetailPage />
-            </Suspense>
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/video/community/:postId"
-        element={
-          <RequireSession session={session}>
-            <Suspense fallback={<Loading className="min-h-screen" label="正在打开动态" />}>
-              <CommunityPostPage />
-            </Suspense>
-          </RequireSession>
-        }
-      />
+      <Route path="/video/:id" element={<VideoRoute session={session} />} />
+      <Route path="/video/community/:postId" element={<VideoRoute session={session} />} />
       <Route path="*" element={<Navigate to={session ? "/home/home" : "/login"} replace />} />
     </Routes>
+    </div>
+    {overlay && <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-surface">
+      <Routes>
+        <Route path="/video/:id" element={<VideoRoute session={session} />} />
+        <Route path="/video/community/:postId" element={<VideoRoute session={session} />} />
+      </Routes>
+    </div>}
+    </>
   );
+}
+
+function VideoRoute({ session }: { session: Session | null }) {
+  const { postId } = useParams();
+  return <RequireSession session={session}>
+    <Suspense fallback={<Loading className="min-h-screen" label="正在打开详情" />}>
+      {postId ? <CommunityPostPage /> : <VideoDetailPage />}
+    </Suspense>
+  </RequireSession>;
 }
 
 export default function App() {
