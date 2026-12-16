@@ -127,6 +127,11 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
               role="暗色模式、搜索增强、导出等修改版 · GPL-3.0"
             />
             <RepoRow
+              name="youshen2/PicaV"
+              author="youshen2"
+              role="视频 / 社区界面与接口参考（AcFan）"
+            />
+            <RepoRow
               name="JUKOMU/JMComic-Api-Java"
               author="JUKOMU"
               role="接口实现参考"

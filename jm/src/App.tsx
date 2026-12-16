@@ -36,6 +36,9 @@ const HistoryPage = lazy(() => import("./pages/HistoryPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const StatsPage = lazy(() => import("./pages/StatsPage"));
+const VideoHomePage = lazy(() => import("./pages/VideoHomePage"));
+const VideoDetailPage = lazy(() => import("./pages/VideoDetailPage"));
+const CommunityPostPage = lazy(() => import("./pages/CommunityPostPage"));
 
 type HomeSub =
   | "home"
@@ -46,6 +49,7 @@ type HomeSub =
   | "history"
   | "stats"
   | "search"
+  | "video"
   | "settings";
 
 type ReadingState = {
@@ -99,6 +103,7 @@ function normalizeHomeSub(value?: string): HomeSub {
     case "history":
     case "stats":
     case "search":
+    case "video":
     case "settings":
     case "home":
       return value;
@@ -123,6 +128,8 @@ function homeTitle(sub: HomeSub) {
       return "阅读统计";
     case "search":
       return "搜索";
+    case "video":
+      return "视频";
     case "settings":
       return "设置";
     default:
@@ -327,6 +334,7 @@ function HomeLayout(props: {
                   path="search"
                   element={<SearchRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
                 />
+                <Route path="video" element={<VideoHomePage />} />
                 <Route
                   path="settings"
                   element={<SettingsPage session={props.session} onLogout={props.onLogout} />}
@@ -801,6 +809,26 @@ function AppRoutes() {
         element={
           <RequireSession session={session}>
             <ReadingRoute session={session!} />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/video/:id"
+        element={
+          <RequireSession session={session}>
+            <Suspense fallback={<Loading className="min-h-screen" label="正在打开视频" />}>
+              <VideoDetailPage />
+            </Suspense>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/video/community/:postId"
+        element={
+          <RequireSession session={session}>
+            <Suspense fallback={<Loading className="min-h-screen" label="正在打开动态" />}>
+              <CommunityPostPage />
+            </Suspense>
           </RequireSession>
         }
       />

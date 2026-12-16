@@ -3123,6 +3123,142 @@ async fn api_category_search(
     api_get_encrypted_with_query("/categories/filter", query, cookies).await
 }
 
+
+#[derive(Serialize)]
+struct AcfanHttpResponse {
+    status: u16,
+    headers: HashMap<String, String>,
+    body: String,
+}
+
+fn acfan_allowed_host(url: &str) -> Result<(), String> {
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| "acfan: only https is allowed".to_string())?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split('@')
+        .last()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if host == "acfan.com"
+        || host.ends_with(".acfan.com")
+        || host.ends_with(".work")
+        || host == "localhost"
+        || host == "127.0.0.1"
+    {
+        Ok(())
+    } else {
+        Err(format!("acfan: host not allowed: {host}"))
+    }
+}
+
+#[tauri::command]
+async fn acfan_http(
+    method: String,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+    body: Option<String>,
+) -> Result<AcfanHttpResponse, String> {
+    acfan_allowed_host(&url)?;
+    let client = http_client()?;
+    let method = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+        .map_err(|e| format!("acfan: invalid method: {e}"))?;
+    let mut req = client.request(method, &url);
+    if let Some(headers) = headers {
+        for (key, value) in headers {
+            let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
+                .map_err(|e| format!("acfan: invalid header name: {e}"))?;
+            let val = reqwest::header::HeaderValue::from_str(&value)
+                .map_err(|e| format!("acfan: invalid header value: {e}"))?;
+            req = req.header(name, val);
+        }
+    }
+    if let Some(body) = body {
+        req = req.body(body);
+    }
+    let resp = req.send().await.map_err(|e| format!("acfan request failed: {e}"))?;
+    let status = resp.status().as_u16();
+    let mut out_headers = HashMap::new();
+    for (key, value) in resp.headers().iter() {
+        if let Ok(text) = value.to_str() {
+            out_headers.insert(key.as_str().to_ascii_lowercase(), text.to_string());
+        }
+    }
+    let bytes = resp.bytes().await.map_err(|e| format!("acfan read body failed: {e}"))?;
+    Ok(AcfanHttpResponse {
+        status,
+        headers: out_headers,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    })
+}
+
+fn looks_like_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+        || (bytes.len() >= 12
+            && bytes.starts_with(b"RIFF")
+            && &bytes[8..12] == &b"WEBP"[..])
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+}
+
+#[tauri::command]
+async fn acfan_image_cache(url: String, app: tauri::AppHandle) -> Result<String, String> {
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") {
+        return Err("acfan image: invalid url".to_string());
+    }
+    let base = resolve_read_cache_dir(&app)?;
+    let image_dir = base.join("acfan");
+    std::fs::create_dir_all(&image_dir).map_err(|e| format!("mkdir failed: {e}"))?;
+    let clean_url = url.split('#').next().unwrap_or(&url);
+    let clean_url = clean_url.split('?').next().unwrap_or(clean_url);
+    let ext = std::path::Path::new(clean_url)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| sanitize_path_component(s))
+        .filter(|s| !s.is_empty() && s.len() <= 8)
+        .unwrap_or_else(|| "jpg".to_string());
+    let out_path = image_dir.join(format!("{}.{}", md5_hex(&url), ext));
+    if out_path.exists() {
+        return Ok(out_path.to_string_lossy().to_string());
+    }
+    let client = http_client()?;
+    let resp = client
+        .get(&url)
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+        .header("Accept", "image/avif,image/webp,image/*,*/*;q=0.8")
+        .send()
+        .await
+        .map_err(|e| format!("acfan image request failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("acfan image http status {}", resp.status().as_u16()));
+    }
+    let original = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("acfan image read failed: {e}"))?
+        .to_vec();
+    let mut data = original.clone();
+    if !looks_like_image(&data) {
+        const KEY: &[u8] = b"2020-zq3-888";
+        for (i, byte) in data.iter_mut().take(100).enumerate() {
+            *byte ^= KEY[i % KEY.len()];
+        }
+        if !looks_like_image(&data) {
+            data = original;
+        }
+    }
+    std::fs::write(&out_path, &data).map_err(|e| format!("acfan image write failed: {e}"))?;
+    Ok(out_path.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 async fn api_cover_cache(url: String, app: tauri::AppHandle) -> Result<String, String> {
     let url = url.trim().to_string();
@@ -4844,6 +4980,8 @@ pub fn run() {
             api_api_domain_fetch,
             api_category_search,
             api_cover_cache,
+            acfan_http,
+            acfan_image_cache,
             api_search,
             api_album,
             api_chapter,

@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   ChevronUp,
   Clock,
+  Film,
   HardDriveDownload,
   Heart,
   Home,
@@ -188,6 +189,12 @@ function MobileBottomNav() {
         </button>
 
         {renderBottomLink(
+          "/home/video",
+          "视频",
+          Film,
+          pathname.startsWith("/home/video"),
+        )}
+        {renderBottomLink(
           "/home/category_rank",
           "排行",
           Tags,
@@ -277,6 +284,12 @@ export default function SideNav(props: {
             <span className="flex items-center gap-2 leading-none">
               <TrendingUp className={iconClass} />
               阅读统计
+            </span>
+          </NavLink>
+          <NavLink to="/home/video" className={navLinkClass}>
+            <span className="flex items-center gap-2 leading-none">
+              <Film className={iconClass} />
+              视频 · PicaV
             </span>
           </NavLink>
           <NavLink to="/home/search" className={navLinkClass}>
