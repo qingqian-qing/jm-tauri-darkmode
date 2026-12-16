@@ -14,6 +14,7 @@ import { clearSession, isAccountSession, isUsableSession, loadSession, saveSessi
 import Loading from "./components/Loading";
 import SideNav from "./components/SideNav";
 import StartupSplash from "./components/StartupSplash";
+import ForcedNotice from "./components/ForcedNotice";
 import { ToastProvider, useToast } from "./components/Toast";
 import HomePage from "./pages/HomePage";
 import {
@@ -809,6 +810,12 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const [noticeAccepted, setNoticeAccepted] = useState(false);
+
+  if (!noticeAccepted) {
+    return <ForcedNotice onAccept={() => setNoticeAccepted(true)} />;
+  }
+
   return (
     <HashRouter>
       <ToastProvider>
