@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Heart, MessageCircle, Play, Send, UserRound } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Heart,
+  LoaderCircle,
+  MessageCircle,
+  Play,
+  Send,
+  UserRound,
+} from "lucide-react";
 
 import Loading from "../components/Loading";
 import AcfanCommentList from "../acfan/AcfanCommentList";
 import AcfanImage from "../acfan/AcfanImage";
 import AcfanLoginDialog from "../acfan/AcfanLoginDialog";
 import AcfanVideoPlayer from "../acfan/AcfanVideoPlayer";
+import { shellBridge } from "../platform/shell";
 import { acfanMe, acfanRequest, buildAcfanPlaybackUrl } from "../acfan/client";
 import {
   normalizeCdnLines,
@@ -48,6 +60,9 @@ export default function VideoDetailPage() {
   const [commentError, setCommentError] = useState("");
   const [account, setAccount] = useState(() => acfanMe());
   const [loginOpen, setLoginOpen] = useState(false);
+  const [downloadState, setDownloadState] = useState<"idle" | "downloading" | "done" | "error">("idle");
+  const [downloadProgress, setDownloadProgress] = useState({ done: 0, total: 0 });
+  const [downloadMessage, setDownloadMessage] = useState("");
 
   const selectedDomain = cdnLines.find((item) => item.id === cdnId)?.domain || "";
 
@@ -57,6 +72,9 @@ export default function VideoDetailPage() {
     setLoading(true);
     setError("");
     setDetail(null);
+    setDownloadState("idle");
+    setDownloadProgress({ done: 0, total: 0 });
+    setDownloadMessage("");
     setEpisodes((previous) => previous.some((item) => item.id === videoId) ? previous : []);
     setCdnLines([]);
     setCdnId("");
@@ -183,6 +201,44 @@ export default function VideoDetailPage() {
     }
   };
 
+  const downloadVideo = async () => {
+    if (!detail || !playUrl || downloadState === "downloading") return;
+    setDownloadState("downloading");
+    setDownloadProgress({ done: 0, total: 0 });
+    setDownloadMessage("");
+    let unlisten: (() => void) | undefined;
+    try {
+      const [{ invoke }, { listen }] = await Promise.all([
+        import("@tauri-apps/api/core"),
+        import("@tauri-apps/api/event"),
+      ]);
+      unlisten = await listen<{ done: number; total: number }>(
+        "acfan-download-progress",
+        (event) => setDownloadProgress(event.payload),
+      );
+      const result = await invoke<{ path: string; file_name: string; size: number }>(
+        "acfan_download_video",
+        { url: playUrl, name: detail.title || `acfan-${videoId}` },
+      );
+      const ext = result.file_name.split(".").pop()?.toLowerCase() ?? "ts";
+      const mime = ext === "mp4" ? "video/mp4" : "video/mp2t";
+      const saved = shellBridge()?.saveToDownloads?.(result.path, result.file_name, mime);
+      if (saved?.startsWith("ERR:")) throw new Error(saved.slice(4));
+      if (saved) {
+        await invoke("acfan_download_remove", { path: result.path }).catch(() => undefined);
+        setDownloadMessage(`已保存到 ${saved}`);
+      } else {
+        setDownloadMessage(`已下载：${result.path}`);
+      }
+      setDownloadState("done");
+    } catch (e) {
+      setDownloadState("error");
+      setDownloadMessage(errorText(e));
+    } finally {
+      unlisten?.();
+    }
+  };
+
   return (
     <div className="safe-area-top safe-area-bottom min-h-screen bg-zinc-100 p-4 text-zinc-900 sm:p-6">
       <div className="mx-auto w-full max-w-[900px] space-y-4">
@@ -244,9 +300,14 @@ export default function VideoDetailPage() {
             <AcfanVideoPlayer
               key={videoId}
               src={playUrl}
+              mediaKey={videoId}
+              title={detail.title}
+              poster={detail.banner || detail.cover}
               loading={playLoading}
               error={playError}
               onRetry={detail.canWatch ? () => setPlayKey((value) => value + 1) : undefined}
+              onDownload={detail.canWatch ? () => void downloadVideo() : undefined}
+              downloading={downloadState === "downloading"}
             />
 
             {detail.canWatch && cdnLines.some((line) => line.domain) ? (
@@ -300,10 +361,58 @@ export default function VideoDetailPage() {
                   </div>
                 </div>
               </div>
+              {detail.tags.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {detail.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-pill bg-zinc-100 px-2.5 py-1 text-[11px] text-zinc-600"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {detail.synopsis ? (
                 <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-6 text-zinc-700">
                   {detail.synopsis}
                 </p>
+              ) : null}
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">
+                <button
+                  type="button"
+                  disabled={!playUrl || !detail.canWatch || downloadState === "downloading"}
+                  onClick={() => void downloadVideo()}
+                  className="inline-flex items-center gap-1.5 rounded-pill bg-accent px-4 py-2 text-xs font-medium text-accent-fg disabled:opacity-50"
+                >
+                  {downloadState === "downloading" ? (
+                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {downloadState === "downloading"
+                    ? downloadProgress.total
+                      ? `下载中 ${Math.round((downloadProgress.done / downloadProgress.total) * 100)}%`
+                      : "准备下载…"
+                    : "下载视频"}
+                </button>
+                <span className="text-[11px] text-zinc-500">保存到手机 下载/JM</span>
+              </div>
+              {downloadMessage ? (
+                <div
+                  className={`mt-2 flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-5 ${
+                    downloadState === "error"
+                      ? "border border-red-200 bg-red-50 text-red-700"
+                      : "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {downloadState === "error" ? (
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                  ) : (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                  )}
+                  <span className="min-w-0 break-all">{downloadMessage}</span>
+                </div>
               ) : null}
             </section>
 

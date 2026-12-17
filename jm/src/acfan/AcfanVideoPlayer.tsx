@@ -1,29 +1,182 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
+import {
+  Download,
+  LoaderCircle,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+
+import { registerBackHandler, setImmersive, setKeepScreenOn } from "../platform/shell";
+
+type QualityOption = { index: number; label: string };
 
 type AcfanVideoPlayerProps = {
   src: string | null;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  poster?: string;
+  title?: string;
+  mediaKey?: string;
+  onDownload?: () => void;
+  downloading?: boolean;
 };
 
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const position = useRef(0);
+  const hlsRef = useRef<Hls | null>(null);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; scale: number } | null>(null);
+  const panRef = useRef<{ x: number; y: number } | null>(null);
+  const panStartPointer = useRef<{ x: number; y: number } | null>(null);
+  const lastTapRef = useRef(0);
+  const mediaKeyRef = useRef(props.mediaKey);
+  const positionRef = useRef(0);
+
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [buffering, setBuffering] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [qualities, setQualities] = useState<QualityOption[]>([]);
+  const [quality, setQuality] = useState(-1);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+
+  const error = props.error ?? playerError;
+
+  const resetZoom = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    pointers.current.clear();
+    pinchRef.current = null;
+    panRef.current = null;
+  }, []);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => {
+      if (videoRef.current && !videoRef.current.paused) {
+        setControlsVisible(false);
+        setSpeedOpen(false);
+        setQualityOpen(false);
+      }
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => window.clearTimeout(hideTimer.current);
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onPlay = () => {
+      setPlaying(true);
+      setKeepScreenOn(true);
+      revealControls();
+    };
+    const onPause = () => {
+      setPlaying(false);
+      setKeepScreenOn(false);
+      setControlsVisible(true);
+      window.clearTimeout(hideTimer.current);
+    };
+    const onTime = () => {
+      setCurrentTime(video.currentTime);
+      if (video.currentTime > 0) positionRef.current = video.currentTime;
+    };
+    const onDuration = () => setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+    const onProgress = () => {
+      try {
+        if (video.buffered.length) {
+          setBuffered(video.buffered.end(video.buffered.length - 1));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const onWaiting = () => setBuffering(true);
+    const onReady = () => setBuffering(false);
+    const onVolume = () => setMuted(video.muted);
+    const onEnded = () => {
+      setPlaying(false);
+      setKeepScreenOn(false);
+      setControlsVisible(true);
+    };
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("timeupdate", onTime);
+    video.addEventListener("durationchange", onDuration);
+    video.addEventListener("loadedmetadata", onDuration);
+    video.addEventListener("progress", onProgress);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("canplay", onReady);
+    video.addEventListener("playing", onReady);
+    video.addEventListener("volumechange", onVolume);
+    video.addEventListener("ended", onEnded);
+    return () => {
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("timeupdate", onTime);
+      video.removeEventListener("durationchange", onDuration);
+      video.removeEventListener("loadedmetadata", onDuration);
+      video.removeEventListener("progress", onProgress);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("canplay", onReady);
+      video.removeEventListener("playing", onReady);
+      video.removeEventListener("volumechange", onVolume);
+      video.removeEventListener("ended", onEnded);
+    };
+  }, [revealControls]);
 
   useEffect(() => {
     const video = videoRef.current;
     setPlayerError(null);
     setBuffering(false);
+    setQualities([]);
+    setQuality(-1);
+    resetZoom();
+    if (mediaKeyRef.current !== props.mediaKey) {
+      mediaKeyRef.current = props.mediaKey;
+      positionRef.current = 0;
+      setCurrentTime(0);
+    }
     if (!video || !props.src) return;
     const src = props.src;
     let hls: Hls | null = null;
     let timer: number | undefined;
     let native = false;
     let recovered = false;
+    let retriedNetwork = false;
     let stopped = false;
     const canNative = !!video.canPlayType("application/vnd.apple.mpegurl");
     const ready = () => {
@@ -35,14 +188,17 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       ready();
       hls?.destroy();
       hls = null;
+      hlsRef.current = null;
       video.pause();
       setPlayerError(message);
     };
     const play = () => {
-      if (!stopped) void video.play().catch(() => {
-        // WebView may require a user gesture. Keep native controls accessible.
-        if (!stopped && video.paused && video.readyState >= 2) ready();
-      });
+      if (!stopped) {
+        void video.play().catch(() => {
+          // Android WebView may require a user gesture on first load.
+          if (!stopped && video.paused) setControlsVisible(true);
+        });
+      }
     };
     const wait = () => {
       if (stopped) return;
@@ -51,7 +207,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       timer = window.setTimeout(() => {
         if (video.readyState >= 3) ready();
         else fallback();
-      }, 25000);
+      }, 22000);
     };
     const nativeError = () => {
       if (!stopped && native && video.error) fail("原生播放失败，请切换线路或重试");
@@ -61,58 +217,80 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       if (native || !canNative) return fail("播放失败，请切换线路或重试");
       hls?.destroy();
       hls = null;
+      hlsRef.current = null;
       native = true;
+      setQualities([]);
       wait();
       video.src = src;
       play();
     };
-    const remember = () => {
-      if (video.currentTime > 0) position.current = video.currentTime;
-    };
     const restore = () => {
-      if (native && position.current > 0 && position.current < video.duration) {
-        video.currentTime = position.current;
+      if (positionRef.current > 0 && positionRef.current < video.duration - 1) {
+        try {
+          video.currentTime = positionRef.current;
+        } catch {
+          // ignore
+        }
       }
     };
-    video.addEventListener("timeupdate", remember);
     video.addEventListener("loadedmetadata", restore);
-    video.addEventListener("waiting", wait);
-    video.addEventListener("canplay", ready);
-    video.addEventListener("playing", ready);
     video.addEventListener("error", nativeError);
+    video.muted = muted;
+    video.playbackRate = speed;
     wait();
-    // Android WebView may advertise HLS even when its native decoder cannot
-    // load the signed playlist. Prefer MSE, with one native fallback.
+
     if (Hls.isSupported()) {
       const engine = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        startPosition: position.current || -1,
-        maxBufferLength: 45,
-        maxMaxBufferLength: 90,
-        backBufferLength: 15,
+        startPosition: positionRef.current || -1,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 120,
+        backBufferLength: 30,
         capLevelToPlayerSize: true,
+        abrEwmaDefaultEstimate: 1_000_000,
+        fragLoadingMaxRetry: 4,
+        manifestLoadingMaxRetry: 3,
+        levelLoadingMaxRetry: 3,
+        fragLoadingRetryDelay: 500,
+        maxFragLookUpTolerance: 0.25,
         debug: false,
       });
       hls = engine;
-      engine.on(Hls.Events.MEDIA_ATTACHED, () => {
-        if (!recovered) engine.loadSource(src);
-        else play();
+      hlsRef.current = engine;
+      engine.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+        const levels: QualityOption[] = data.levels
+          .map((level, index) => ({
+            index,
+            label: level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)}k`,
+          }))
+          .filter((item, index, list) => list.findIndex((other) => other.label === item.label) === index);
+        setQualities(levels);
+        play();
       });
-      engine.on(Hls.Events.MANIFEST_PARSED, play);
+      engine.on(Hls.Events.LEVEL_SWITCHED, (_event, _data) => {
+        setQuality(engine.currentLevel);
+      });
       engine.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || stopped || native) return;
         const status = data.response?.code;
         if (status === 401 || status === 403) {
-          fail("播放授权无效或已过期，请检查账号权限后重试");
-        } else if (!recovered && data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          fail("播放授权无效或已过期，请切换线路或重试");
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
           recovered = true;
           wait();
           engine.recoverMediaError();
-        } else {
-          // hls.js already retries transient network errors before fatal.
-          fallback();
+          return;
         }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !retriedNetwork) {
+          retriedNetwork = true;
+          wait();
+          engine.startLoad();
+          return;
+        }
+        fallback();
       });
       engine.attachMedia(video);
     } else if (canNative) {
@@ -124,39 +302,466 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
     return () => {
       stopped = true;
       window.clearTimeout(timer);
-      video.removeEventListener("timeupdate", remember);
       video.removeEventListener("loadedmetadata", restore);
-      video.removeEventListener("waiting", wait);
-      video.removeEventListener("canplay", ready);
-      video.removeEventListener("playing", ready);
       video.removeEventListener("error", nativeError);
       hls?.destroy();
+      if (hlsRef.current === hls) hlsRef.current = null;
       video.removeAttribute("src");
       video.load();
     };
-  }, [props.src]);
+    // Reattach only when the signed source changes. Playback options are
+    // applied separately so changing speed/volume never reloads the stream.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.src, props.mediaKey]);
 
-  const error = props.error ?? playerError;
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.playbackRate = speed;
+  }, [speed]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = muted;
+  }, [muted]);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => undefined);
+    else video.pause();
+    revealControls();
+  }, [revealControls]);
+
+  const seekTo = (value: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = value;
+    setCurrentTime(value);
+    positionRef.current = value;
+    revealControls();
+  };
+
+  const enterFullscreen = useCallback(async () => {
+    const container = containerRef.current;
+    const video = videoRef.current;
+    if (!container || !video) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    const nativeVideo = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+    try {
+      if (container.requestFullscreen) {
+        await container.requestFullscreen();
+        setFullscreen(true);
+      } else if (nativeVideo.webkitEnterFullscreen) {
+        nativeVideo.webkitEnterFullscreen();
+        setFullscreen(true);
+      } else {
+        setFullscreen(true);
+      }
+    } catch {
+      // CSS fullscreen still fills the WebView when the API is unavailable.
+      setFullscreen(true);
+    }
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>;
+      };
+      await orientation.lock?.("landscape");
+    } catch {
+      // Orientation lock is optional.
+    }
+    setImmersive(true);
+    revealControls();
+  }, [revealControls]);
+
+  const exitFullscreen = useCallback(async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+    }
+    setFullscreen(false);
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        unlock?: () => void;
+      };
+      orientation.unlock?.();
+    } catch {
+      // ignore
+    }
+    setImmersive(false);
+    resetZoom();
+    revealControls();
+  }, [resetZoom, revealControls]);
+
+  useEffect(() => {
+    const onChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setFullscreen(active);
+      if (!active) {
+        setImmersive(false);
+        resetZoom();
+        try {
+          const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void };
+          orientation.unlock?.();
+        } catch {
+          // ignore
+        }
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [resetZoom]);
+
+  useEffect(() => {
+    return () => {
+      setKeepScreenOn(false);
+      setImmersive(false);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (fullscreen) {
+        void exitFullscreen();
+        return true;
+      }
+      if (zoom > 1) {
+        resetZoom();
+        return true;
+      }
+      return false;
+    });
+  }, [exitFullscreen, fullscreen, resetZoom, zoom]);
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest("button,input")) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinchRef.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), scale: zoom };
+      panRef.current = null;
+    } else if (pointers.current.size === 1) {
+      panRef.current = { x: pan.x, y: pan.y };
+      panStartPointer.current = { x: event.clientX, y: event.clientY };
+    }
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 2 && pinchRef.current) {
+      const [a, b] = [...pointers.current.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const next = Math.min(2.5, Math.max(1, pinchRef.current.scale * (distance / Math.max(1, pinchRef.current.distance))));
+      setZoom(next);
+      if (next === 1) setPan({ x: 0, y: 0 });
+      return;
+    }
+    if (pointers.current.size === 1 && panRef.current && panStartPointer.current && zoom > 1) {
+      const start = panRef.current;
+      const pointerStart = panStartPointer.current;
+      const container = containerRef.current;
+      const maxX = container ? (container.clientWidth * (zoom - 1)) / 2 : 0;
+      const maxY = container ? (container.clientHeight * (zoom - 1)) / 2 : 0;
+      setPan({
+        x: Math.min(maxX, Math.max(-maxX, start.x + (event.clientX - pointerStart.x))),
+        y: Math.min(maxY, Math.max(-maxY, start.y + (event.clientY - pointerStart.y))),
+      });
+    }
+  };
+
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinchRef.current = null;
+    if (pointers.current.size === 0) {
+      panStartPointer.current = null;
+      panRef.current = null;
+    }
+    const now = Date.now();
+    if (event.pointerType !== "mouse" && now - lastTapRef.current < 280 && zoom === 1) {
+      setZoom(2);
+      lastTapRef.current = 0;
+    } else if (event.pointerType !== "mouse" && now - lastTapRef.current < 280 && zoom > 1) {
+      resetZoom();
+      lastTapRef.current = 0;
+    } else {
+      lastTapRef.current = now;
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (fullscreen) void exitFullscreen();
+    else void enterFullscreen();
+  };
+
+  const setQualityLevel = (index: number) => {
+    const engine = hlsRef.current;
+    if (engine) engine.currentLevel = index;
+    setQuality(index);
+    setQualityOpen(false);
+    revealControls();
+  };
+
+  const currentQualityLabel =
+    quality >= 0 ? qualities.find((item) => item.index === quality)?.label ?? "自动" : "自动";
 
   return (
-    <div className="relative overflow-hidden rounded-lg bg-black">
+    <div
+      ref={containerRef}
+      className={[
+        "group relative touch-none overflow-hidden bg-black select-none",
+        fullscreen
+          ? "fixed inset-0 z-[100] h-[100dvh] w-full rounded-none"
+          : "aspect-video w-full rounded-xl",
+      ].join(" ")}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onPointerLeave={(event) => {
+        if (pointers.current.has(event.pointerId)) onPointerUp(event);
+      }}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("button,input")) return;
+        revealControls();
+      }}
+    >
       <video
         ref={videoRef}
-        className="aspect-video w-full bg-black"
-        controls
+        poster={props.poster}
+        className="h-full w-full bg-black object-contain"
+        style={zoom > 1 ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` } : undefined}
         playsInline
         preload="auto"
+        onClick={(event) => {
+          event.stopPropagation();
+          revealControls();
+        }}
       />
+
+      <div
+        className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-black/55 via-transparent to-black/70 transition-opacity duration-200 ${
+          controlsVisible || !playing || error ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2 p-3">
+          <div className="min-w-0 truncate text-[12px] font-medium text-white/90">
+            {props.title ?? ""}
+          </div>
+          <div className="flex flex-none items-center gap-1.5">
+            {zoom > 1 ? (
+              <button
+                type="button"
+                onClick={resetZoom}
+                className="rounded-full bg-black/50 px-2 py-1 text-[10px] text-white"
+              >
+                还原
+              </button>
+            ) : null}
+            {props.onDownload ? (
+              <button
+                type="button"
+                aria-label="下载视频"
+                title="下载视频"
+                disabled={props.downloading || !props.src}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onDownload?.();
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white disabled:opacity-50"
+              >
+                {props.downloading ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="px-3 pb-3">
+          <div className="flex items-center gap-2 text-white">
+            <button
+              type="button"
+              aria-label={playing ? "暂停" : "播放"}
+              onClick={(event) => {
+                event.stopPropagation();
+                togglePlay();
+              }}
+              className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+            >
+              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            </button>
+            <span className="w-10 flex-none text-center text-[10px] tabular-nums text-white/80">
+              {formatTime(currentTime)}
+            </span>
+            <div className="relative min-w-0 flex-1">
+              <div className="absolute left-0 top-1/2 h-1 w-full -translate-y-1/2 rounded-full bg-white/25">
+                <div
+                  className="h-full rounded-full bg-white/45"
+                  style={{ width: `${duration ? Math.min(100, (buffered / duration) * 100) : 0}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={duration || 0}
+                step={0.1}
+                value={Math.min(currentTime, duration || 0)}
+                onChange={(event) => seekTo(Number(event.target.value))}
+                aria-label="播放进度"
+                className="relative z-10 h-6 w-full cursor-pointer appearance-none bg-transparent accent-white"
+              />
+            </div>
+            <span className="w-10 flex-none text-center text-[10px] tabular-nums text-white/80">
+              {formatTime(duration)}
+            </span>
+            <button
+              type="button"
+              aria-label={muted ? "取消静音" : "静音"}
+              onClick={(event) => {
+                event.stopPropagation();
+                setMuted((value) => !value);
+              }}
+              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full hover:bg-white/15"
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <div className="relative flex-none">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSpeedOpen((open) => !open);
+                  setQualityOpen(false);
+                }}
+                className="rounded-md px-1.5 py-1 text-[11px] font-medium hover:bg-white/15"
+              >
+                {speed}x
+              </button>
+              {speedOpen ? (
+                <div className="absolute bottom-8 right-0 z-20 w-20 overflow-hidden rounded-lg bg-zinc-900/95 py-1 text-[11px] shadow-xl">
+                  {SPEEDS.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSpeed(item);
+                        setSpeedOpen(false);
+                        revealControls();
+                      }}
+                      className={`block w-full px-3 py-1.5 text-left hover:bg-white/10 ${
+                        speed === item ? "font-semibold text-accent" : "text-white"
+                      }`}
+                    >
+                      {item}x
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {qualities.length > 1 ? (
+              <div className="relative flex-none">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setQualityOpen((open) => !open);
+                    setSpeedOpen(false);
+                  }}
+                  className="rounded-md px-1.5 py-1 text-[11px] font-medium hover:bg-white/15"
+                >
+                  {currentQualityLabel}
+                </button>
+                {qualityOpen ? (
+                  <div className="absolute bottom-8 right-0 z-20 w-24 overflow-hidden rounded-lg bg-zinc-900/95 py-1 text-[11px] shadow-xl">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setQualityLevel(-1);
+                      }}
+                      className={`block w-full px-3 py-1.5 text-left hover:bg-white/10 ${
+                        quality < 0 ? "font-semibold text-accent" : "text-white"
+                      }`}
+                    >
+                      自动
+                    </button>
+                    {qualities.map((item) => (
+                      <button
+                        key={item.index}
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setQualityLevel(item.index);
+                        }}
+                        className={`block w-full px-3 py-1.5 text-left hover:bg-white/10 ${
+                          quality === item.index ? "font-semibold text-accent" : "text-white"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              aria-label={fullscreen ? "退出全屏" : "全屏"}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleFullscreen();
+              }}
+              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full hover:bg-white/15"
+            >
+              {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {!playing && !props.loading && !error && props.src ? (
+        <button
+          type="button"
+          aria-label="播放"
+          onClick={(event) => {
+            event.stopPropagation();
+            togglePlay();
+          }}
+          className="absolute left-1/2 top-1/2 inline-flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-lg transition hover:bg-black/70"
+        >
+          <Play className="h-7 w-7 translate-x-0.5 fill-current" />
+        </button>
+      ) : null}
+
       {buffering && !props.loading && !error ? (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-white">
-          <span className="rounded bg-black/60 px-3 py-1">正在缓冲…</span>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <span className="inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-xs text-white">
+            <LoaderCircle className="h-4 w-4 animate-spin" />
+            正在缓冲…
+          </span>
         </div>
       ) : null}
+
       {props.loading || error ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-4 text-center text-white">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 px-4 text-center text-white">
           {props.loading ? (
             <>
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              <LoaderCircle className="h-7 w-7 animate-spin" />
               <span className="text-xs">正在获取播放地址…</span>
             </>
           ) : (
@@ -165,9 +770,13 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
               {props.onRetry ? (
                 <button
                   type="button"
-                  onClick={props.onRetry}
-                  className="rounded-pill bg-white/15 px-4 py-1.5 text-xs font-medium text-white hover:bg-white/25"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onRetry?.();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-pill bg-white/15 px-4 py-1.5 text-xs font-medium text-white hover:bg-white/25"
                 >
+                  <RotateCw className="h-3.5 w-3.5" />
                   重试
                 </button>
               ) : null}

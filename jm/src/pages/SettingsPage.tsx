@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NavLink } from "react-router-dom";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
 import type { Session } from "../auth/session";
@@ -46,9 +45,7 @@ import {
 } from "../settings/theme";
 import { useToast } from "../components/Toast";
 import {
-  CalendarCheck,
   Check,
-  ChevronRight,
   HelpCircle,
   Loader2,
   Moon,
@@ -583,19 +580,6 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           ) : null}
         </span>
       </div>
-
-      {/* The bar dropped to five destinations, so 签到 lives under 我的 and this
-          row is its only entry point. */}
-      <NavLink to="/home/daily" className="flex items-center gap-3 rounded-lg bg-white p-4">
-        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-pill bg-accent/10 text-accent">
-          <CalendarCheck className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-zinc-900">每日签到</span>
-          <span className="block truncate text-[11px] text-zinc-500">连续签到可累积金币</span>
-        </span>
-        <ChevronRight className="h-4 w-4 flex-none text-zinc-400" />
-      </NavLink>
 
       <div className="rounded-lg bg-white p-4">
         <div className="mb-3 flex items-baseline justify-between gap-3">

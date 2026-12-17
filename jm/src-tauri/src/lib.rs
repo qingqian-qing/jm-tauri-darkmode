@@ -6,9 +6,13 @@ use std::sync::{atomic::AtomicUsize, OnceLock};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aes::Aes256;
+use aes::{Aes128, Aes256};
 use base64::Engine as _;
-use cipher::{block_padding::NoPadding, BlockDecryptMut, KeyInit};
+use cbc::Decryptor as CbcDecryptor;
+use cipher::{
+    block_padding::{NoPadding, Pkcs7},
+    BlockDecryptMut, KeyInit, KeyIvInit,
+};
 use image::ImageFormat;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -3208,6 +3212,319 @@ fn looks_like_image(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"GIF89a")
 }
 
+#[derive(Clone, Serialize)]
+struct AcfanDownloadProgress {
+    done: usize,
+    total: usize,
+}
+
+#[derive(Serialize)]
+struct AcfanDownloadResult {
+    path: String,
+    file_name: String,
+    size: u64,
+}
+
+fn acfan_attr(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    if let Some(quoted) = rest.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        Some(quoted[..end].to_string())
+    } else {
+        Some(rest.split(',').next()?.trim().to_string())
+    }
+}
+
+fn acfan_resolve_url(base: &str, reference: &str) -> Result<String, String> {
+    let base_url = url::Url::parse(base).map_err(|e| format!("播放地址无效：{e}"))?;
+    let joined = base_url
+        .join(reference.trim())
+        .map_err(|e| format!("分片地址无效：{e}"))?;
+    Ok(joined.to_string())
+}
+
+fn acfan_download_url_ok(url: &str, initial: bool) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|e| format!("下载地址无效：{e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("下载只允许 https 地址".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() {
+        return Err("下载地址缺少域名".to_string());
+    }
+    if initial {
+        acfan_allowed_host(url)?;
+    } else if host == "localhost"
+        || host.ends_with(".local")
+        || host.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback() || ip.is_private() || ip.is_link_local()).unwrap_or(false)
+    {
+        return Err(format!("不允许下载该地址：{host}"));
+    }
+    Ok(())
+}
+
+async fn acfan_fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let mut last_error = String::new();
+    for attempt in 0..3u64 {
+        match client
+            .get(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36",
+            )
+            .header("Accept", "*/*")
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let status = resp.status();
+                if !status.is_success() {
+                    last_error = format!("下载请求失败（HTTP {}）", status.as_u16());
+                    if status.is_server_error() && attempt < 2 {
+                        tokio::time::sleep(Duration::from_millis(500 * (attempt + 1))).await;
+                        continue;
+                    }
+                    return Err(last_error);
+                }
+                return resp
+                    .bytes()
+                    .await
+                    .map(|bytes| bytes.to_vec())
+                    .map_err(|e| format!("读取下载内容失败：{e}"));
+            }
+            Err(e) => {
+                last_error = format!("下载请求失败：{e}");
+                if attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(500 * (attempt + 1))).await;
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
+
+async fn acfan_fetch_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
+    let bytes = acfan_fetch_bytes(client, url).await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn acfan_hex_bytes(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 2);
+    for index in (0..text.len()).step_by(2) {
+        out.push(u8::from_str_radix(&text[index..index + 2], 16).ok()?);
+    }
+    Some(out)
+}
+
+fn acfan_parse_iv(text: &str) -> Option<Vec<u8>> {
+    let hex = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))?;
+    let bytes = acfan_hex_bytes(hex)?;
+    let mut iv = vec![0u8; 16];
+    let take = bytes.len().min(16);
+    iv[16 - take..].copy_from_slice(&bytes[bytes.len() - take..]);
+    Some(iv)
+}
+
+fn acfan_sequence_iv(sequence: u64) -> Vec<u8> {
+    let mut iv = vec![0u8; 16];
+    iv[8..].copy_from_slice(&sequence.to_be_bytes());
+    iv
+}
+
+fn acfan_decrypt_aes128_cbc(data: &[u8], key: &[u8], iv: &[u8]) -> Result<Vec<u8>, String> {
+    if key.len() != 16 || iv.len() != 16 {
+        return Err("AES-128 密钥或 IV 长度不正确".to_string());
+    }
+    let mut padded = data.to_vec();
+    if let Ok(decryptor) = CbcDecryptor::<Aes128>::new_from_slices(key, iv) {
+        if let Ok(plain) = decryptor.decrypt_padded_mut::<Pkcs7>(&mut padded) {
+            return Ok(plain.to_vec());
+        }
+    }
+    let mut raw = data.to_vec();
+    let decryptor = CbcDecryptor::<Aes128>::new_from_slices(key, iv)
+        .map_err(|_| "初始化解密器失败".to_string())?;
+    decryptor
+        .decrypt_padded_mut::<NoPadding>(&mut raw)
+        .map(|plain| plain.to_vec())
+        .map_err(|_| "视频分片解密失败".to_string())
+}
+
+#[tauri::command]
+async fn acfan_download_video(
+    url: String,
+    name: String,
+    app: tauri::AppHandle,
+) -> Result<AcfanDownloadResult, String> {
+    let initial_url = url.trim().to_string();
+    acfan_download_url_ok(&initial_url, true)?;
+    let client = http_client()?;
+    let playlist = acfan_fetch_text(&client, &initial_url).await?;
+    if !playlist.contains("#EXTM3U") {
+        return Err("播放地址不是有效的 m3u8 列表".to_string());
+    }
+
+    let (media_url, media_text) = if playlist.contains("#EXT-X-STREAM-INF") {
+        let lines: Vec<&str> = playlist.lines().collect();
+        let mut best: Option<(u64, String)> = None;
+        for (index, line) in lines.iter().enumerate() {
+            if !line.trim().starts_with("#EXT-X-STREAM-INF") {
+                continue;
+            }
+            let bandwidth = acfan_attr(line, "BANDWIDTH")
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            let next = lines[index + 1..]
+                .iter()
+                .find(|candidate| {
+                    let trimmed = candidate.trim();
+                    !trimmed.is_empty() && !trimmed.starts_with('#')
+                });
+            if let Some(next) = next {
+                let variant = acfan_resolve_url(&initial_url, next.trim())?;
+                if best.as_ref().map_or(true, |(current, _)| bandwidth > *current) {
+                    best = Some((bandwidth, variant));
+                }
+            }
+        }
+        let (_, variant_url) = best.ok_or_else(|| "找不到可下载的视频清晰度".to_string())?;
+        acfan_download_url_ok(&variant_url, false)?;
+        let variant_text = acfan_fetch_text(&client, &variant_url).await?;
+        (variant_url, variant_text)
+    } else {
+        (initial_url.clone(), playlist)
+    };
+
+    let lines: Vec<&str> = media_text.lines().collect();
+    let mut sequence = 0u64;
+    for line in &lines {
+        if let Some(value) = line.trim().strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+            sequence = value.trim().parse::<u64>().unwrap_or(0);
+            break;
+        }
+    }
+    let total = lines
+        .iter()
+        .filter(|line| {
+            let trimmed = line.trim();
+            !trimmed.is_empty() && !trimmed.starts_with('#')
+        })
+        .count();
+    if total == 0 {
+        return Err("播放列表里没有视频分片".to_string());
+    }
+    let is_fmp4 = media_text.contains("#EXT-X-MAP");
+    let ext = if is_fmp4 { "mp4" } else { "ts" };
+
+    let dir = resolve_read_cache_dir(&app)?.join("acfan-downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建下载目录失败：{e}"))?;
+    let raw_name = name.trim();
+    let stem = std::path::Path::new(raw_name)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(raw_name);
+    let clean_name = sanitize_path_component(stem);
+    let clean_name: String = if clean_name.is_empty() {
+        "acfan-video".to_string()
+    } else {
+        clean_name.chars().take(80).collect()
+    };
+    let file_name = format!("{clean_name}.{ext}");
+    let temp_path = dir.join(format!("{}.part", md5_hex(&format!("{initial_url}:{name}"))));
+    let final_path = dir.join(&file_name);
+    let mut output = std::fs::File::create(&temp_path).map_err(|e| format!("创建下载文件失败：{e}"))?;
+    let mut key: Option<(Vec<u8>, Option<Vec<u8>>)> = None;
+    let mut written = 0usize;
+
+    for line in &lines {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("#EXT-X-MAP:") {
+            if let Some(uri) = acfan_attr(rest, "URI") {
+                let map_url = acfan_resolve_url(&media_url, &uri)?;
+                acfan_download_url_ok(&map_url, false)?;
+                let bytes = acfan_fetch_bytes(&client, &map_url).await?;
+                output.write_all(&bytes).map_err(|e| format!("写入下载文件失败：{e}"))?;
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("#EXT-X-KEY:") {
+            let method = acfan_attr(rest, "METHOD").unwrap_or_default();
+            if method.eq_ignore_ascii_case("NONE") {
+                key = None;
+            } else if method.eq_ignore_ascii_case("AES-128") {
+                let uri = acfan_attr(rest, "URI").ok_or_else(|| "加密播放列表缺少密钥地址".to_string())?;
+                let key_url = acfan_resolve_url(&media_url, &uri)?;
+                acfan_download_url_ok(&key_url, false)?;
+                let key_bytes = acfan_fetch_bytes(&client, &key_url).await?;
+                if key_bytes.len() != 16 {
+                    return Err("AES-128 密钥长度不正确".to_string());
+                }
+                let iv = acfan_attr(rest, "IV").and_then(|value| acfan_parse_iv(&value));
+                key = Some((key_bytes, iv));
+            } else {
+                return Err(format!("不支持的播放加密方式：{method}"));
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let segment_url = acfan_resolve_url(&media_url, trimmed)?;
+        acfan_download_url_ok(&segment_url, false)?;
+        let bytes = acfan_fetch_bytes(&client, &segment_url).await?;
+        let bytes = if let Some((key_bytes, iv)) = &key {
+            let iv = iv.clone().unwrap_or_else(|| acfan_sequence_iv(sequence));
+            acfan_decrypt_aes128_cbc(&bytes, key_bytes, &iv)?
+        } else {
+            bytes
+        };
+        output.write_all(&bytes).map_err(|e| format!("写入下载文件失败：{e}"))?;
+        sequence += 1;
+        written += 1;
+        if written == total || written % 5 == 0 {
+            let _ = app.emit(
+                "acfan-download-progress",
+                AcfanDownloadProgress { done: written, total },
+            );
+        }
+    }
+    output.flush().map_err(|e| format!("写入下载文件失败：{e}"))?;
+    drop(output);
+    let size = std::fs::metadata(&temp_path)
+        .map_err(|e| format!("读取下载文件失败：{e}"))?
+        .len();
+    if final_path.exists() {
+        let _ = std::fs::remove_file(&final_path);
+    }
+    std::fs::rename(&temp_path, &final_path).map_err(|e| format!("保存下载文件失败：{e}"))?;
+    Ok(AcfanDownloadResult {
+        path: final_path.to_string_lossy().to_string(),
+        file_name,
+        size,
+    })
+}
+
+#[tauri::command]
+fn acfan_download_remove(path: String, app: tauri::AppHandle) -> Result<(), String> {
+    let dir = resolve_read_cache_dir(&app)?.join("acfan-downloads");
+    let target = std::path::Path::new(&path);
+    if target.parent() != Some(dir.as_path()) {
+        return Err("无效的下载文件路径".to_string());
+    }
+    if target.exists() {
+        std::fs::remove_file(target).map_err(|e| format!("删除临时文件失败：{e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn acfan_image_cache(url: String, app: tauri::AppHandle) -> Result<String, String> {
     let url = url.trim().to_string();
@@ -4985,6 +5302,8 @@ pub fn run() {
             api_cover_cache,
             acfan_http,
             acfan_image_cache,
+            acfan_download_video,
+            acfan_download_remove,
             api_search,
             api_album,
             api_chapter,

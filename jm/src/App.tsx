@@ -16,11 +16,7 @@ import SideNav from "./components/SideNav";
 import StartupSplash from "./components/StartupSplash";
 import ForcedNotice from "./components/ForcedNotice";
 import { ToastProvider, useToast } from "./components/Toast";
-import HomePage from "./pages/HomePage";
-import {
-  createReadingWorkFromChapters,
-  normalizeReadingWork,
-} from "./reading/navigation";
+import { normalizeReadingWork } from "./reading/navigation";
 import type { ChapterNavItem, ReadingSource, ReadingTarget, ReadingWork } from "./reading/navigation";
 import { readStorage, writeStorage } from "./utils/storage";
 import { decodeUtf8Base64 } from "./utils/utf8Base64";
@@ -28,29 +24,15 @@ import { decodeUtf8Base64 } from "./utils/utf8Base64";
 const ComicDetailPage = lazy(() => import("./pages/ComicDetailPage"));
 const ReadingPage = lazy(() => import("./pages/ReadingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
-const FavoritesPage = lazy(() => import("./pages/FavoritesPage"));
-const CachedPage = lazy(() => import("./pages/CachedPage"));
-const DailyPage = lazy(() => import("./pages/DailyPage"));
-const CategoryRankPage = lazy(() => import("./pages/CategoryRankPage"));
-const HistoryPage = lazy(() => import("./pages/HistoryPage"));
-const SearchPage = lazy(() => import("./pages/SearchPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
-const StatsPage = lazy(() => import("./pages/StatsPage"));
 const VideoHomePage = lazy(() => import("./pages/VideoHomePage"));
 const VideoDetailPage = lazy(() => import("./pages/VideoDetailPage"));
 const CommunityPostPage = lazy(() => import("./pages/CommunityPostPage"));
+const SourceHomePage = lazy(() => import("./pages/SourceHomePage"));
+const UnifiedSearchPage = lazy(() => import("./pages/UnifiedSearchPage"));
+const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 
-type HomeSub =
-  | "home"
-  | "favorites"
-  | "cached"
-  | "daily"
-  | "category_rank"
-  | "history"
-  | "stats"
-  | "search"
-  | "video"
-  | "settings";
+type HomeSub = "home" | "search" | "video" | "community" | "settings";
 
 type ReadingState = {
   work?: ReadingWork;
@@ -74,38 +56,12 @@ function buildReadingPath(aid: string, chapterId: string, chapterTitle?: string)
   return qs ? `/reading/${aid}/${chapterId}?${qs}` : `/reading/${aid}/${chapterId}`;
 }
 
-function isSignedToday(record: unknown): boolean {
-  const today = new Date().getDate();
-  if (!Array.isArray(record)) return false;
-  for (const row of record) {
-    if (!Array.isArray(row)) continue;
-    for (const item of row) {
-      const date = Number((item as { date?: unknown }).date);
-      const signed = Boolean((item as { signed?: unknown }).signed);
-      if (!Number.isNaN(date) && date === today) return signed;
-    }
-  }
-  return false;
-}
-
-function extractDailyId(data: any): string {
-  const raw = data?.daily_id ?? data?.dailyId ?? data?.dailyID ?? data?.dailyId;
-  if (raw == null) return "";
-  return String(raw);
-}
-
 function normalizeHomeSub(value?: string): HomeSub {
   switch (value) {
-    case "favorites":
-    case "cached":
-    case "daily":
-    case "category_rank":
-    case "history":
-    case "stats":
     case "search":
     case "video":
+    case "community":
     case "settings":
-    case "home":
       return value;
     default:
       return "home";
@@ -114,22 +70,12 @@ function normalizeHomeSub(value?: string): HomeSub {
 
 function homeTitle(sub: HomeSub) {
   switch (sub) {
-    case "favorites":
-      return "在线收藏";
-    case "cached":
-      return "已缓存";
-    case "daily":
-      return "签到";
-    case "category_rank":
-      return "分类与排行";
-    case "history":
-      return "浏览记录";
-    case "stats":
-      return "阅读统计";
     case "search":
       return "搜索";
     case "video":
       return "视频";
+    case "community":
+      return "社区";
     case "settings":
       return "设置";
     default:
@@ -194,10 +140,6 @@ function withTimeout<T>(task: Promise<T>, timeoutMs: number, message: string): P
   });
 }
 
-function autoSignEnabled(): boolean {
-  return readStorage("jm_auto_sign") === "1";
-}
-
 /**
  * Android draws the WebView under a transparent status bar, and the safe-area
  * padding on each page only pushes the *start* of the page down — scrolling
@@ -260,7 +202,6 @@ function HomeLayout(props: {
   session: Session;
   onLogout: () => void;
   onAuthExpired: () => void;
-  ensureLogin: () => Promise<boolean>;
 }) {
   const location = useLocation();
   const activeSub = normalizeHomeSub(location.pathname.split("/")[2]);
@@ -301,45 +242,30 @@ function HomeLayout(props: {
               <Routes>
                 <Route
                   path="home"
-                  element={<HomeRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
-                />
-                <Route
-                  path="favorites"
-                  element={<FavoritesRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
-                />
-                <Route
-                  path="cached"
-                  element={<CachedRoute session={props.session} />}
-                />
-                <Route
-                  path="daily"
                   element={
-                    <DailyPage
+                    <SourceHomePage
                       session={props.session}
                       onAuthExpired={props.onAuthExpired}
-                      ensureLogin={props.ensureLogin}
                     />
                   }
                 />
                 <Route
-                  path="category_rank"
-                  element={<CategoryRankRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
-                />
-                <Route
-                  path="history"
-                  element={<HistoryRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
-                />
-                <Route path="stats" element={<StatsPage />} />
-                <Route
                   path="search"
-                  element={<SearchRoute session={props.session} onAuthExpired={props.onAuthExpired} />}
+                  element={
+                    <UnifiedSearchPage
+                      session={props.session}
+                      onAuthExpired={props.onAuthExpired}
+                    />
+                  }
                 />
                 <Route path="video" element={<VideoHomePage />} />
+                <Route path="community" element={<CommunityPage />} />
                 <Route
                   path="settings"
                   element={<SettingsPage session={props.session} onLogout={props.onLogout} />}
                 />
                 <Route path="" element={<Navigate to="home" replace />} />
+                <Route path="*" element={<Navigate to="/home/home" replace />} />
               </Routes>
             </Suspense>
           </div>
@@ -351,146 +277,6 @@ function HomeLayout(props: {
       </div>
     </div>
   );
-}
-
-function HomeRoute(props: { session: Session; onAuthExpired: () => void }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-
-  return <HomePage session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
-}
-
-function FavoritesRoute(props: { session: Session; onAuthExpired: () => void }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters, "jm"),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "favorites",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
-
-  return (
-    <FavoritesPage
-      session={props.session}
-      onAuthExpired={props.onAuthExpired}
-      onOpenComic={openComic}
-      onOpenReader={openReader}
-    />
-  );
-}
-
-function CachedRoute(props: { session: Session }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters, "jm"),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "cached",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
-
-  return <CachedPage session={props.session} onOpenComic={openComic} onOpenReader={openReader} />;
-}
-
-function CategoryRankRoute(props: { session: Session; onAuthExpired: () => void }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-
-  return (
-    <CategoryRankPage
-      session={props.session}
-      onAuthExpired={props.onAuthExpired}
-      onOpenComic={openComic}
-      onOpenSearch={(query) => {
-        writeStorage("jm_search_prefill", query);
-        navigate("/home/search");
-      }}
-    />
-  );
-}
-
-function HistoryRoute(props: { session: Session; onAuthExpired: () => void }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters, "jm"),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "history",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
-  return (
-    <HistoryPage
-      session={props.session}
-      onAuthExpired={props.onAuthExpired}
-      onOpenComic={openComic}
-      onOpenReader={openReader}
-    />
-  );
-}
-
-function SearchRoute(props: { session: Session; onAuthExpired: () => void }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = `${location.pathname}${location.search}`;
-  const openComic = useCallback(
-    (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
-    [fromPath, navigate],
-  );
-
-  return <SearchPage session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
 }
 
 function DetailRoute(props: { session: Session; onAuthExpired: () => void }) {
@@ -595,7 +381,12 @@ function ReadingRoute(props: { session: Session }) {
 
 function AppRoutes() {
   const location = useLocation();
-  const overlay = location.pathname.startsWith("/video/") && location.state?.fromVideoHome === true;
+  const background = (
+    location.state as
+      | { background?: { pathname: string; search: string; hash: string } }
+      | null
+  )?.background;
+  const overlay = Boolean(background) && location.pathname.startsWith("/video/");
   useEffect(() => {
     if (!overlay) return;
     const previous = document.body.style.overflow;
@@ -605,7 +396,6 @@ function AppRoutes() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const autoSignRef = useRef<string | null>(null);
   const startupLoginTriedRef = useRef(false);
   const silentLoginCountRef = useRef(0);
   const silentLoginInFlightRef = useRef<Promise<boolean> | null>(null);
@@ -615,13 +405,10 @@ function AppRoutes() {
 
   const onLoggedIn = useCallback((s: Session) => {
     silentLoginCountRef.current = 0;
-    // A fresh manual login gets one fresh automatic check-in attempt.
-    autoSignRef.current = null;
     setSession(s);
   }, []);
 
   const onLogout = useCallback(() => {
-    autoSignRef.current = null;
     clearSession();
     clearBackendSession();
     setSession(null);
@@ -697,16 +484,6 @@ function AppRoutes() {
     return pending;
   }, [showToast]);
 
-  /**
-   * 确保当前是「能拉数据」的会话：已经有就直接返回 true，否则尝试静默补登。
-   * 供需要真实账号的页面（如签到）在进入时调用。
-   */
-  const ensureLogin = useCallback((): Promise<boolean> => {
-    // 只有「真实账号」会话才算已登录；游客会话同样要触发补登
-    if (isAccountSession(session)) return Promise.resolve(true);
-    return silentReLogin();
-  }, [session, silentReLogin]);
-
   const onAuthExpired = useCallback(() => {
     // 登录态失效时先用已保存的账密补登，成功就留在当前页面；
     // 只有没有可用凭据（或补登失败）时才清空并回登录页。
@@ -729,49 +506,7 @@ function AppRoutes() {
     void silentReLogin().finally(() => setStartupCheckDone(true));
   }, [session, silentReLogin]);
 
-  useEffect(() => {
-    if (!session) return;
-    if (!autoSignEnabled()) return;
 
-    // 游客/无效会话打不了卡，等真实登录后再由 ensureLogin 触发
-    if (!isAccountSession(session)) return;
-    const uid = String(session.user.uid ?? "").trim();
-    if (!uid || autoSignRef.current === uid) return;
-    autoSignRef.current = uid;
-
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const daily = await invoke<any>("api_daily", {
-          userId: uid,
-          cookies: session.cookies,
-        });
-        if (cancelled) return;
-        const data = daily?.data ?? daily;
-        const record = data?.record ?? data?.records ?? [];
-        if (isSignedToday(record)) {
-          showToast({ ok: true, text: "今日已打卡" });
-          return;
-        }
-        const dailyId = extractDailyId(data);
-        if (!dailyId) return;
-        await invoke("api_daily_check", {
-          userId: uid,
-          dailyId,
-          cookies: session.cookies,
-        });
-        showToast({ ok: true, text: "自动打卡成功" });
-      } catch {
-        // ignore auto sign errors
-        showToast({ ok: false, text: "自动打卡失败" });
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [session, showToast]);
 
   const homeLayout = useMemo(
     () =>
@@ -780,10 +515,9 @@ function AppRoutes() {
           session={session}
           onLogout={onLogout}
           onAuthExpired={onAuthExpired}
-          ensureLogin={ensureLogin}
         />
       ) : null,
-    [ensureLogin, onAuthExpired, onLogout, session],
+    [onAuthExpired, onLogout, session],
   );
 
   if (!startupCheckDone) {
@@ -800,7 +534,7 @@ function AppRoutes() {
   return (
     <>
     <div inert={overlay || undefined} style={overlay ? { visibility: "hidden" } : undefined}>
-    <Routes location={overlay ? "/home/video" : location}>
+    <Routes location={background ?? location}>
       <Route path="/login" element={<LoginRoute session={session} onLoggedIn={onLoggedIn} />} />
       <Route
         path="/home/*"
@@ -847,10 +581,19 @@ function VideoRoute({ session }: { session: Session | null }) {
 }
 
 export default function App() {
-  const [noticeAccepted, setNoticeAccepted] = useState(false);
+  const [noticeAccepted, setNoticeAccepted] = useState(
+    () => readStorage("jm_notice_accepted_v1") === "1",
+  );
 
   if (!noticeAccepted) {
-    return <ForcedNotice onAccept={() => setNoticeAccepted(true)} />;
+    return (
+      <ForcedNotice
+        onAccept={() => {
+          writeStorage("jm_notice_accepted_v1", "1");
+          setNoticeAccepted(true);
+        }}
+      />
+    );
   }
 
   return (

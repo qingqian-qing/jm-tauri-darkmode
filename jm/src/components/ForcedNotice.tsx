@@ -1,21 +1,35 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Clock3, Code2, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BookOpen, Clock3, Code2, ExternalLink, ShieldAlert } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { registerBackHandler } from "../platform/shell";
 
 const NOTICE_SECONDS = 10;
 const NOTICE_MS = NOTICE_SECONDS * 1000;
 
-function RepoRow(props: { name: string; author: string; role: string }) {
+function RepoRow(props: { name: string; author: string; role: string; url: string }) {
+  const open = () => {
+    void openUrl(props.url).catch(() => {
+      window.open(props.url, "_blank", "noopener,noreferrer");
+    });
+  };
   return (
-    <div className="rounded-md bg-zinc-50 px-3 py-2">
-      <div className="break-all font-mono text-[12px] font-semibold text-zinc-800">
-        {props.name}
-      </div>
-      <div className="mt-0.5 text-[11.5px] leading-4 text-zinc-500">
-        {props.author} · {props.role}
-      </div>
-    </div>
+    <button
+      type="button"
+      onClick={open}
+      className="flex w-full items-center gap-2 rounded-md bg-zinc-50 px-3 py-2 text-left transition-colors hover:bg-zinc-100 active:bg-zinc-200"
+      title={`打开 ${props.url}`}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block break-all font-mono text-[12px] font-semibold text-zinc-800">
+          {props.name}
+        </span>
+        <span className="mt-0.5 block text-[11.5px] leading-4 text-zinc-500">
+          {props.author} · {props.role}
+        </span>
+      </span>
+      <ExternalLink className="h-3.5 w-3.5 flex-none text-zinc-400" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -115,31 +129,43 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
               name="hect0x7/JMComic-Crawler-Python"
               author="hect0x7"
               role="禁漫 API 与图片解码参考 · MIT"
+              url="https://github.com/hect0x7/JMComic-Crawler-Python"
             />
             <RepoRow
               name="alexsunxl/jm-tauri"
               author="alexsunxl"
               role="Tauri + React 客户端上游 · GPL-3.0"
+              url="https://github.com/alexsunxl/jm-tauri"
             />
             <RepoRow
               name="qusuan85-dev/jm-tauri-darkmode"
               author="qusuan85-dev"
               role="暗色模式、搜索增强、导出等修改版 · GPL-3.0"
+              url="https://github.com/qusuan85-dev/jm-tauri-darkmode"
             />
             <RepoRow
               name="youshen2/PicaV"
               author="youshen2"
               role="视频 / 社区界面与接口参考（AcFan）"
+              url="https://github.com/youshen2/PicaV"
+            />
+            <RepoRow
+              name="misaka10032w/Han1meViewer"
+              author="misaka10032w"
+              role="播放器与视频页面 UI 参考 · Apache-2.0"
+              url="https://github.com/misaka10032w/Han1meViewer"
             />
             <RepoRow
               name="JUKOMU/JMComic-Api-Java"
               author="JUKOMU"
               role="接口实现参考"
+              url="https://github.com/JUKOMU/JMComic-Api-Java"
             />
             <RepoRow
               name="tonquer/JMComic-qt"
               author="tonquer"
               role="图片拼接算法与移动端 API 参考"
+              url="https://github.com/tonquer/JMComic-qt"
             />
           </div>
           <p className="mt-3 text-[11.5px] leading-4 text-zinc-500">

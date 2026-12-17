@@ -1,9 +1,13 @@
 package jm.qian
 
+import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -300,6 +304,74 @@ class MainActivity : TauriActivity() {
       } catch (e: Exception) {
         Log.w(TAG, "copyToTree failed: $e")
         e.toString()
+      }
+    }
+
+    /**
+     * Copies a finished video from the app cache into the phone's public
+     * Downloads/JM folder. On Android 10+ this goes through MediaStore, so no
+     * storage permission is needed. Older devices fall back to the app's
+     * external downloads folder when the public folder is not writable.
+     */
+    @JavascriptInterface
+    fun saveToDownloads(sourcePath: String, fileName: String, mime: String): String {
+      val source = File(sourcePath)
+      if (!source.isFile) return "ERR:源文件不存在"
+      val safeName = fileName
+        .replace('/', '_')
+        .replace('\\', '_')
+        .trim()
+        .ifBlank { "acfan-video.ts" }
+      return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime.ifBlank { "video/mp2t" })
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/JM")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+          }
+          val resolver = contentResolver
+          val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return "ERR:无法创建下载文件"
+          try {
+            resolver.openOutputStream(uri)?.use { output ->
+              source.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+            } ?: return "ERR:无法写入下载文件"
+            val finished = ContentValues().apply {
+              put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(uri, finished, null, null)
+            "Download/JM/$safeName"
+          } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            Log.w(TAG, "saveToDownloads failed: $e")
+            "ERR:${e.message ?: "保存失败"}"
+          }
+        } else {
+          val publicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "JM",
+          )
+          try {
+            if (!publicDir.exists()) publicDir.mkdirs()
+            val target = File(publicDir, safeName)
+            source.inputStream().use { input ->
+              target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            target.absolutePath
+          } catch (e: Exception) {
+            val fallbackDir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "JM")
+            if (!fallbackDir.exists()) fallbackDir.mkdirs()
+            val target = File(fallbackDir, safeName)
+            source.inputStream().use { input ->
+              target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            target.absolutePath
+          }
+        }
+      } catch (e: Exception) {
+        Log.w(TAG, "saveToDownloads failed: $e")
+        "ERR:${e.message ?: "保存失败"}"
       }
     }
 

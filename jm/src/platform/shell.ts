@@ -20,6 +20,7 @@ type ShellBridge = {
   setKeepScreenOn?: (enabled: boolean) => void;
   setVolumeKeyPaging?: (enabled: boolean) => void;
   setBackInterception?: (enabled: boolean) => void;
+  saveToDownloads?: (sourcePath: string, fileName: string, mime: string) => string;
 };
 
 /** `+1` = next page, `-1` = previous page. */
