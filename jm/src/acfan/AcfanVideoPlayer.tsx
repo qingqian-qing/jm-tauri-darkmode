@@ -482,11 +482,16 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.has(event.pointerId)) return;
+    const wasPinch = pinchRef.current !== null;
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinchRef.current = null;
     if (pointers.current.size === 0) {
       panStartPointer.current = null;
       panRef.current = null;
+    }
+    if (wasPinch) {
+      lastTapRef.current = 0;
+      return;
     }
     const now = Date.now();
     if (event.pointerType !== "mouse" && now - lastTapRef.current < 280 && zoom === 1) {

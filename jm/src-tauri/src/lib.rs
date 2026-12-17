@@ -3254,12 +3254,18 @@ fn acfan_download_url_ok(url: &str, initial: bool) -> Result<(), String> {
     if host.is_empty() {
         return Err("下载地址缺少域名".to_string());
     }
+    let blocked_ip = host
+        .parse::<std::net::IpAddr>()
+        .map(|ip| match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback() || v4.is_private() || v4.is_link_local()
+            }
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+        })
+        .unwrap_or(false);
     if initial {
         acfan_allowed_host(url)?;
-    } else if host == "localhost"
-        || host.ends_with(".local")
-        || host.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback() || ip.is_private() || ip.is_link_local()).unwrap_or(false)
-    {
+    } else if host == "localhost" || host.ends_with(".local") || blocked_ip {
         return Err(format!("不允许下载该地址：{host}"));
     }
     Ok(())
