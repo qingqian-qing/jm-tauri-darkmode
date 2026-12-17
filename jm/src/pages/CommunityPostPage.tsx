@@ -303,7 +303,6 @@ export default function CommunityPostPage() {
                     src={post.video.isLocked ? null : playUrl}
                     mediaKey={post.id}
                     title={post.video.title || post.author}
-                    poster={post.video.cover}
                     loading={playLoading}
                     error={playError}
                     onRetry={() => setPlayKey((value) => value + 1)}

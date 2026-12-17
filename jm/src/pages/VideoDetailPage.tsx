@@ -302,7 +302,6 @@ export default function VideoDetailPage() {
               src={playUrl}
               mediaKey={videoId}
               title={detail.title}
-              poster={detail.banner || detail.cover}
               loading={playLoading}
               error={playError}
               onRetry={detail.canWatch ? () => setPlayKey((value) => value + 1) : undefined}
