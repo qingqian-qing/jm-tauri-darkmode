@@ -3,6 +3,10 @@ package jm.qian
 import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +26,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
+import java.nio.ByteBuffer
 
 /**
  * Native side of the shell bridge exposed to the web layer as `window.JMShell`.
@@ -309,24 +314,47 @@ class MainActivity : TauriActivity() {
 
     /**
      * Copies a finished video from the app cache into the phone's public
-     * Downloads/JM folder. On Android 10+ this goes through MediaStore, so no
-     * storage permission is needed. Older devices fall back to the app's
-     * external downloads folder when the public folder is not writable.
+     * Downloads/JM folder. TS streams are remuxed to MP4 when MediaMuxer can
+     * handle the codecs; otherwise the original file is kept as a fallback.
      */
     @JavascriptInterface
     fun saveToDownloads(sourcePath: String, fileName: String, mime: String): String {
       val source = File(sourcePath)
       if (!source.isFile) return "ERR:源文件不存在"
-      val safeName = fileName
+      val safeName = sanitizeDownloadName(fileName)
+      var payload = source
+      var finalName = safeName
+      var finalMime = mime.ifBlank { "video/mp2t" }
+      var remuxed: File? = null
+      if (source.name.endsWith(".ts", ignoreCase = true)) {
+        val candidate = File(cacheDir, "acfan-remux-${System.currentTimeMillis()}.mp4")
+        if (remuxToMp4(source, candidate)) {
+          remuxed = candidate
+          payload = candidate
+          finalName = safeName.substringBeforeLast('.', safeName) + ".mp4"
+          finalMime = "video/mp4"
+        }
+      }
+      return try {
+        saveToPublicDownloads(payload, finalName, finalMime)
+      } finally {
+        remuxed?.delete()
+      }
+    }
+
+    private fun sanitizeDownloadName(fileName: String): String =
+      fileName
         .replace('/', '_')
         .replace('\\', '_')
         .trim()
-        .ifBlank { "acfan-video.ts" }
+        .ifBlank { "acfan-video.mp4" }
+
+    private fun saveToPublicDownloads(source: File, safeName: String, mime: String): String {
       return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime.ifBlank { "video/mp2t" })
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/JM")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
           }
@@ -372,6 +400,52 @@ class MainActivity : TauriActivity() {
       } catch (e: Exception) {
         Log.w(TAG, "saveToDownloads failed: $e")
         "ERR:${e.message ?: "保存失败"}"
+      }
+    }
+
+    /** Best-effort TS -> MP4 remux using Android's own MediaExtractor/MediaMuxer. */
+    private fun remuxToMp4(source: File, target: File): Boolean {
+      val extractor = MediaExtractor()
+      var muxer: MediaMuxer? = null
+      return try {
+        extractor.setDataSource(source.absolutePath)
+        val mux = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        muxer = mux
+        val trackMap = HashMap<Int, Int>()
+        for (i in 0 until extractor.trackCount) {
+          val format = extractor.getTrackFormat(i)
+          val trackMime = format.getString(MediaFormat.KEY_MIME) ?: continue
+          if (trackMime.startsWith("video/") || trackMime.startsWith("audio/")) {
+            extractor.selectTrack(i)
+            trackMap[i] = mux.addTrack(format)
+          }
+        }
+        if (trackMap.isEmpty()) return false
+        mux.start()
+        val buffer = ByteBuffer.allocate(1 shl 20)
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+          val size = extractor.readSampleData(buffer, 0)
+          if (size < 0) break
+          val outTrack = trackMap[extractor.sampleTrackIndex]
+          if (outTrack != null) {
+            info.offset = 0
+            info.size = size
+            info.presentationTimeUs = extractor.sampleTime
+            info.flags = extractor.sampleFlags
+            mux.writeSampleData(outTrack, buffer, info)
+          }
+          extractor.advance()
+        }
+        mux.stop()
+        true
+      } catch (e: Exception) {
+        Log.w(TAG, "remux ts to mp4 failed: $e")
+        try { target.delete() } catch (_: Exception) {}
+        false
+      } finally {
+        try { muxer?.release() } catch (_: Exception) {}
+        try { extractor.release() } catch (_: Exception) {}
       }
     }
 

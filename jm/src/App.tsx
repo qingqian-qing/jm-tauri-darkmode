@@ -25,14 +25,13 @@ const ComicDetailPage = lazy(() => import("./pages/ComicDetailPage"));
 const ReadingPage = lazy(() => import("./pages/ReadingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
-const VideoHomePage = lazy(() => import("./pages/VideoHomePage"));
 const VideoDetailPage = lazy(() => import("./pages/VideoDetailPage"));
 const CommunityPostPage = lazy(() => import("./pages/CommunityPostPage"));
 const SourceHomePage = lazy(() => import("./pages/SourceHomePage"));
 const UnifiedSearchPage = lazy(() => import("./pages/UnifiedSearchPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 
-type HomeSub = "home" | "search" | "video" | "community" | "settings";
+type HomeSub = "home" | "search" | "community" | "settings";
 
 type ReadingState = {
   work?: ReadingWork;
@@ -59,7 +58,6 @@ function buildReadingPath(aid: string, chapterId: string, chapterTitle?: string)
 function normalizeHomeSub(value?: string): HomeSub {
   switch (value) {
     case "search":
-    case "video":
     case "community":
     case "settings":
       return value;
@@ -72,8 +70,6 @@ function homeTitle(sub: HomeSub) {
   switch (sub) {
     case "search":
       return "搜索";
-    case "video":
-      return "视频";
     case "community":
       return "社区";
     case "settings":
@@ -258,7 +254,6 @@ function HomeLayout(props: {
                     />
                   }
                 />
-                <Route path="video" element={<VideoHomePage />} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route
                   path="settings"

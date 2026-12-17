@@ -7,12 +7,14 @@ import {
   Minimize,
   Pause,
   Play,
+  Repeat,
   RotateCw,
   Volume2,
   VolumeX,
 } from "lucide-react";
 
 import { registerBackHandler, setImmersive, setKeepScreenOn } from "../platform/shell";
+import WalkingCat from "./WalkingCat";
 
 type QualityOption = { index: number; label: string };
 
@@ -60,6 +62,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [qualities, setQualities] = useState<QualityOption[]>([]);
   const [quality, setQuality] = useState(-1);
@@ -258,6 +261,9 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       });
       hls = engine;
       hlsRef.current = engine;
+      engine.on(Hls.Events.MEDIA_ATTACHED, () => {
+        engine.loadSource(src);
+      });
       engine.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
         const levels: QualityOption[] = data.levels
           .map((level, index) => ({
@@ -325,6 +331,12 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
     if (!video) return;
     video.muted = muted;
   }, [muted]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.loop = loop;
+  }, [loop]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -555,129 +567,181 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
         }}
       />
 
+      {/* Frosted top bar, matching Han1meViewer's player chrome. */}
       <div
-        className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-black/55 via-transparent to-black/70 transition-opacity duration-200 ${
-          controlsVisible || !playing || error ? "opacity-100" : "pointer-events-none opacity-0"
+        className={`absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 transition-all duration-200 ${
+          controlsVisible || !playing || error
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none -translate-y-2 opacity-0"
         }`}
       >
-        <div className="flex items-start justify-between gap-2 p-3">
-          <div className="min-w-0 truncate text-[12px] font-medium text-white/90">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-white backdrop-blur-md">
+          <div className="min-w-0 flex-1 truncate text-[12px] font-medium text-white/95">
             {props.title ?? ""}
           </div>
-          <div className="flex flex-none items-center gap-1.5">
-            {zoom > 1 ? (
-              <button
-                type="button"
-                onClick={resetZoom}
-                className="rounded-full bg-black/50 px-2 py-1 text-[10px] text-white"
-              >
-                还原
-              </button>
-            ) : null}
-            {props.onDownload ? (
-              <button
-                type="button"
-                aria-label="下载视频"
-                title="下载视频"
-                disabled={props.downloading || !props.src}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onDownload?.();
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white disabled:opacity-50"
-              >
-                {props.downloading ? (
-                  <LoaderCircle className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-              </button>
+          <div className="relative flex-none">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setSpeedOpen((open) => !open);
+                setQualityOpen(false);
+              }}
+              className="rounded-[10px] border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/90 hover:bg-white/20"
+            >
+              {speed}x
+            </button>
+            {speedOpen ? (
+              <div className="absolute right-0 top-9 z-20 w-20 overflow-hidden rounded-xl border border-white/10 bg-zinc-900/95 py-1 text-[11px] shadow-xl backdrop-blur-md">
+                {SPEEDS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSpeed(item);
+                      setSpeedOpen(false);
+                      revealControls();
+                    }}
+                    className={`block w-full px-3 py-1.5 text-left hover:bg-white/10 ${
+                      speed === item ? "font-semibold text-accent" : "text-white"
+                    }`}
+                  >
+                    {item}x
+                  </button>
+                ))}
+              </div>
             ) : null}
           </div>
-        </div>
-
-        <div className="px-3 pb-3">
-          <div className="flex items-center gap-2 text-white">
+          <button
+            type="button"
+            aria-label={muted ? "取消静音" : "静音"}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMuted((value) => !value);
+            }}
+            className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-[10px] text-white/80 hover:bg-white/10"
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+          {props.onDownload ? (
             <button
               type="button"
-              aria-label={playing ? "暂停" : "播放"}
+              aria-label="下载视频"
+              title="下载视频"
+              disabled={props.downloading || !props.src}
               onClick={(event) => {
                 event.stopPropagation();
-                togglePlay();
+                props.onDownload?.();
               }}
-              className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+              className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-[10px] text-white/85 hover:bg-white/10 disabled:opacity-50"
             >
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {props.downloading ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
             </button>
-            <span className="w-10 flex-none text-center text-[10px] tabular-nums text-white/80">
-              {formatTime(currentTime)}
-            </span>
-            <div className="relative min-w-0 flex-1">
-              <div className="absolute left-0 top-1/2 h-1 w-full -translate-y-1/2 rounded-full bg-white/25">
-                <div
-                  className="h-full rounded-full bg-white/45"
-                  style={{ width: `${duration ? Math.min(100, (buffered / duration) * 100) : 0}%` }}
-                />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={duration || 0}
-                step={0.1}
-                value={Math.min(currentTime, duration || 0)}
-                onChange={(event) => seekTo(Number(event.target.value))}
-                aria-label="播放进度"
-                className="relative z-10 h-6 w-full cursor-pointer appearance-none bg-transparent accent-white"
+          ) : null}
+          {zoom > 1 ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                resetZoom();
+              }}
+              className="rounded-[10px] border border-white/10 bg-white/10 px-2 py-1 text-[10px] text-white/85"
+            >
+              还原
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Center: Han1meViewer-style loading cat / play-pause. */}
+      {buffering && !props.loading && !error ? (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="flex flex-col items-center gap-1">
+            <WalkingCat className="h-24 w-24" />
+            <span className="text-[11px] text-white/75">正在缓冲…</span>
+          </div>
+        </div>
+      ) : null}
+
+      {!props.loading && !buffering && !error && props.src ? (
+        <button
+          type="button"
+          aria-label={playing ? "暂停" : "播放"}
+          onClick={(event) => {
+            event.stopPropagation();
+            togglePlay();
+          }}
+          className={[
+            "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-white transition-all duration-200",
+            playing && !controlsVisible ? "hidden" : "inline-flex",
+            playing
+              ? "h-12 w-12 bg-black/35 backdrop-blur-sm hover:bg-black/55"
+              : "h-[84px] w-[84px] bg-accent/90 shadow-xl hover:bg-accent",
+          ].join(" ")}
+        >
+          {playing ? (
+            <Pause className="h-6 w-6" />
+          ) : (
+            <Play className="h-10 w-10 translate-x-0.5 fill-current" />
+          )}
+        </button>
+      ) : null}
+
+      {/* Frosted bottom bar: progress, time, loop, quality, fullscreen. */}
+      <div
+        className={`absolute inset-x-0 bottom-0 p-3 transition-all duration-200 ${
+          controlsVisible || !playing || error
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-2 opacity-0"
+        }`}
+      >
+        <div className="rounded-[18px] border border-white/10 bg-black/30 px-4 py-3 text-white backdrop-blur-md">
+          <div className="relative">
+            <div className="absolute left-0 top-1/2 h-1 w-full -translate-y-1/2 rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-white/45"
+                style={{ width: `${duration ? Math.min(100, (buffered / duration) * 100) : 0}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-accent"
+                style={{ width: `${duration ? Math.min(100, (currentTime / duration) * 100) : 0}%` }}
               />
             </div>
-            <span className="w-10 flex-none text-center text-[10px] tabular-nums text-white/80">
-              {formatTime(duration)}
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={0.1}
+              value={Math.min(currentTime, duration || 0)}
+              onChange={(event) => seekTo(Number(event.target.value))}
+              aria-label="播放进度"
+              className="relative z-10 h-6 w-full cursor-pointer appearance-none bg-transparent accent-white"
+            />
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="flex-none text-[11px] tabular-nums text-white/85">
+              {formatTime(currentTime)} / {formatTime(duration)}
             </span>
+            <span className="min-w-0 flex-1" />
             <button
               type="button"
-              aria-label={muted ? "取消静音" : "静音"}
+              aria-label={loop ? "关闭循环播放" : "循环播放"}
               onClick={(event) => {
                 event.stopPropagation();
-                setMuted((value) => !value);
+                setLoop((value) => !value);
+                revealControls();
               }}
-              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full hover:bg-white/15"
+              className={`inline-flex h-8 w-8 flex-none items-center justify-center rounded-[10px] hover:bg-white/10 ${
+                loop ? "text-accent" : "text-white/85"
+              }`}
             >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              <Repeat className="h-4 w-4" />
             </button>
-            <div className="relative flex-none">
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setSpeedOpen((open) => !open);
-                  setQualityOpen(false);
-                }}
-                className="rounded-md px-1.5 py-1 text-[11px] font-medium hover:bg-white/15"
-              >
-                {speed}x
-              </button>
-              {speedOpen ? (
-                <div className="absolute bottom-8 right-0 z-20 w-20 overflow-hidden rounded-lg bg-zinc-900/95 py-1 text-[11px] shadow-xl">
-                  {SPEEDS.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSpeed(item);
-                        setSpeedOpen(false);
-                        revealControls();
-                      }}
-                      className={`block w-full px-3 py-1.5 text-left hover:bg-white/10 ${
-                        speed === item ? "font-semibold text-accent" : "text-white"
-                      }`}
-                    >
-                      {item}x
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
             {qualities.length > 1 ? (
               <div className="relative flex-none">
                 <button
@@ -687,12 +751,12 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
                     setQualityOpen((open) => !open);
                     setSpeedOpen(false);
                   }}
-                  className="rounded-md px-1.5 py-1 text-[11px] font-medium hover:bg-white/15"
+                  className="rounded-[10px] px-2 py-1 text-[11px] font-medium text-white/80 hover:bg-white/10"
                 >
                   {currentQualityLabel}
                 </button>
                 {qualityOpen ? (
-                  <div className="absolute bottom-8 right-0 z-20 w-24 overflow-hidden rounded-lg bg-zinc-900/95 py-1 text-[11px] shadow-xl">
+                  <div className="absolute bottom-9 right-0 z-20 w-24 overflow-hidden rounded-xl border border-white/10 bg-zinc-900/95 py-1 text-[11px] shadow-xl backdrop-blur-md">
                     <button
                       type="button"
                       onClick={(event) => {
@@ -731,7 +795,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
                 event.stopPropagation();
                 toggleFullscreen();
               }}
-              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full hover:bg-white/15"
+              className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-[10px] text-white/85 hover:bg-white/10"
             >
               {fullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
             </button>
@@ -739,39 +803,19 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
         </div>
       </div>
 
-      {!playing && !props.loading && !error && props.src ? (
-        <button
-          type="button"
-          aria-label="播放"
-          onClick={(event) => {
-            event.stopPropagation();
-            togglePlay();
-          }}
-          className="absolute left-1/2 top-1/2 inline-flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-lg transition hover:bg-black/70"
-        >
-          <Play className="h-7 w-7 translate-x-0.5 fill-current" />
-        </button>
-      ) : null}
-
-      {buffering && !props.loading && !error ? (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <span className="inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-xs text-white">
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-            正在缓冲…
-          </span>
-        </div>
-      ) : null}
-
       {props.loading || error ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 px-4 text-center text-white">
           {props.loading ? (
             <>
-              <LoaderCircle className="h-7 w-7 animate-spin" />
+              <WalkingCat className="h-24 w-24" />
               <span className="text-xs">正在获取播放地址…</span>
             </>
           ) : (
-            <>
-              <span className="text-xs leading-5 text-white/85">{error}</span>
+            <div className="rounded-3xl border border-white/10 bg-zinc-900/90 px-7 py-6 shadow-2xl backdrop-blur-md">
+              <div className="text-sm font-semibold">视频加载失败</div>
+              <div className="mt-2 max-w-[260px] break-words text-xs leading-5 text-white/70">
+                {error}
+              </div>
               {props.onRetry ? (
                 <button
                   type="button"
@@ -779,13 +823,13 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
                     event.stopPropagation();
                     props.onRetry?.();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-pill bg-white/15 px-4 py-1.5 text-xs font-medium text-white hover:bg-white/25"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-pill bg-white/15 px-4 py-2 text-xs font-medium text-white hover:bg-white/25"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
-                  重试
+                  点击重试
                 </button>
               ) : null}
-            </>
+            </div>
           )}
         </div>
       ) : null}

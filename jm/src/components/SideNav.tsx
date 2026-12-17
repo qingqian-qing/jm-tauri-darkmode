@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Film, Home, MessagesSquare, Search, Settings } from "lucide-react";
+import { Home, MessagesSquare, Search, Settings } from "lucide-react";
 
 function Section(props: { title: string; children: ReactNode }) {
   return (
@@ -43,12 +43,6 @@ function MobileBottomNav() {
     <div className="mobile-bottom-nav fixed left-0 right-0 z-30 px-4">
       <div className="glass glass-nav relative mx-auto flex w-full max-w-[900px] items-stretch rounded-[24px] p-1">
         {renderBottomLink("/home/home", "首页", Home, pathname === "/home/home")}
-        {renderBottomLink(
-          "/home/video",
-          "视频",
-          Film,
-          pathname.startsWith("/home/video"),
-        )}
         {renderBottomLink(
           "/home/community",
           "社区",
@@ -97,12 +91,6 @@ export default function SideNav(props: {
             <span className="flex items-center gap-2 leading-none">
               <Home className={iconClass} />
               首页
-            </span>
-          </NavLink>
-          <NavLink to="/home/video" className={navLinkClass}>
-            <span className="flex items-center gap-2 leading-none">
-              <Film className={iconClass} />
-              A站视频
             </span>
           </NavLink>
           <NavLink to="/home/community" className={navLinkClass}>
