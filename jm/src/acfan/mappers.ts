@@ -167,7 +167,7 @@ export function resolveImage(value: unknown, context: AcfanImageContext = {}): s
   if (/^https?:\/\//i.test(raw)) return raw;
   if (raw.startsWith("//")) return `https:${raw}`;
   if (raw.startsWith("data:") || raw.startsWith("blob:")) return raw;
-  const host = acfanImageHost(context.domain);
+  const host = acfanImageHost(context.authImageCdn || context.domain);
   return `${host}/${raw.replace(/^\/+/, "")}`;
 }
 
@@ -224,10 +224,12 @@ export function normalizeVideo(
   if (!id || !title) return null;
   const cover = resolveImage(
     firstImage(
+      raw.authVerticalImg,
       raw.verticalImg,
       raw.verticalCoverImg,
-      raw.poster,
+      raw.authCoverImg,
       raw.coverImg,
+      raw.poster,
       raw.coverPicture,
       raw.cover,
     ),
@@ -235,10 +237,12 @@ export function normalizeVideo(
   );
   const banner = resolveImage(
     firstImage(
+      raw.authCoverImg,
       raw.coverImg,
       raw.horizontalImg,
       raw.banner,
       raw.backImg,
+      raw.authVerticalImg,
       raw.verticalImg,
     ),
     context,
@@ -381,7 +385,7 @@ function normalizeCommentItem(raw: unknown, context: AcfanImageContext): AcfanCo
         .filter((item): item is AcfanComment => Boolean(item))
     : [];
   const images: string[] = [];
-  const imageList = raw.imageList ?? raw.images;
+  const imageList = raw.authImageList ?? raw.imageList ?? raw.images;
   if (Array.isArray(imageList)) {
     for (const image of imageList) {
       const url = resolveImage(image, context);
@@ -428,7 +432,8 @@ function normalizePostObject(object: Json, context: AcfanImageContext): AcfanPos
   const id = pickString(object, ["dynamicId", "dynamicID", "postId", "id"]);
   if (!id) return null;
   const images: string[] = [];
-  const imageValues = object.dynamicImg ?? object.imageList ?? object.images;
+  const imageValues =
+    object.authDynamicImg ?? object.dynamicImg ?? object.authImageList ?? object.imageList ?? object.images;
   if (Array.isArray(imageValues)) {
     for (const image of imageValues) {
       const url = resolveImage(image, context);
@@ -448,7 +453,10 @@ function normalizePostObject(object: Json, context: AcfanImageContext): AcfanPos
       video = {
         path,
         authKey: pickString(v, ["authKey", "auth_key"]),
-        cover: resolveImage(firstImage(v.coverImg, v.cover, v.poster), context),
+        cover: resolveImage(
+          firstImage(v.authCoverImg, v.coverImg, v.cover, v.poster),
+          context,
+        ),
         title: pickString(v, ["title", "videoTitle", "name"]),
         width: pickNumber(v, ["width", "videoWidth"]),
         height: pickNumber(v, ["height", "videoHeight"]),

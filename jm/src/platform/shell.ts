@@ -21,6 +21,7 @@ type ShellBridge = {
   setVolumeKeyPaging?: (enabled: boolean) => void;
   setBackInterception?: (enabled: boolean) => void;
   saveToDownloads?: (sourcePath: string, fileName: string, mime: string) => string;
+  setLandscape?: (enabled: boolean) => void;
 };
 
 /** `+1` = next page, `-1` = previous page. */
@@ -63,6 +64,17 @@ export function setImmersive(enabled: boolean): void {
  * Keeps the display on while a chapter is open. Without it Android dims the
  * panel after the system timeout in the middle of a page.
  */
+/** Forces the Android activity into landscape while the video player is fullscreen. */
+export function setLandscape(enabled: boolean): void {
+  const bridge = shellBridge();
+  if (typeof bridge?.setLandscape !== "function") return;
+  try {
+    bridge.setLandscape(enabled);
+  } catch {
+    // ignore
+  }
+}
+
 export function setKeepScreenOn(enabled: boolean): void {
   const bridge = shellBridge();
   if (typeof bridge?.setKeepScreenOn !== "function") return;

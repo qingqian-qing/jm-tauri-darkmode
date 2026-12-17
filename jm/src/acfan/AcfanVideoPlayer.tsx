@@ -13,7 +13,7 @@ import {
   VolumeX,
 } from "lucide-react";
 
-import { registerBackHandler, setImmersive, setKeepScreenOn } from "../platform/shell";
+import { registerBackHandler, setImmersive, setKeepScreenOn, setLandscape } from "../platform/shell";
 import WalkingCat from "./WalkingCat";
 
 type QualityOption = { index: number; label: string };
@@ -387,6 +387,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       // Orientation lock is optional.
     }
     setImmersive(true);
+    setLandscape(true);
     revealControls();
   }, [revealControls]);
 
@@ -404,6 +405,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
       // ignore
     }
     setImmersive(false);
+    setLandscape(false);
     resetZoom();
     revealControls();
   }, [resetZoom, revealControls]);
@@ -412,8 +414,11 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
     const onChange = () => {
       const active = Boolean(document.fullscreenElement);
       setFullscreen(active);
-      if (!active) {
+      if (active) {
+        setLandscape(true);
+      } else {
         setImmersive(false);
+        setLandscape(false);
         resetZoom();
         try {
           const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void };
@@ -431,6 +436,7 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
     return () => {
       setKeepScreenOn(false);
       setImmersive(false);
+      setLandscape(false);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);

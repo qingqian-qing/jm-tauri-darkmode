@@ -3,6 +3,7 @@ package jm.qian
 import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -185,6 +186,18 @@ class MainActivity : TauriActivity() {
           controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
           controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+      }
+    }
+
+    /** Force landscape for fullscreen video; restore portrait when leaving. */
+    @JavascriptInterface
+    fun setLandscape(enabled: Boolean) {
+      runOnUiThread {
+        requestedOrientation = if (enabled) {
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+          ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
       }
     }
