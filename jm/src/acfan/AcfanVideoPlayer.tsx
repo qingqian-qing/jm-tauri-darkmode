@@ -13,7 +13,7 @@ import {
   VolumeX,
 } from "lucide-react";
 
-import { registerBackHandler, setImmersive, setKeepScreenOn, setLandscape } from "../platform/shell";
+import { registerBackHandler, setImmersive, setKeepScreenOn, setLandscape, shellBridge } from "../platform/shell";
 import WalkingCat from "./WalkingCat";
 
 type QualityOption = { index: number; label: string };
@@ -42,7 +42,88 @@ function formatTime(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+let nextSession = 0;
+type VideoWindow = Window & { __jmVideoError?: (id: number, message: string) => void };
+
 export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
+  const shell = shellBridge();
+  const [web, setWeb] = useState(false);
+  if (web || !shell?.openVideo || !shell.positionVideo || !shell.closeVideo) {
+    return <WebPlayer {...props} />;
+  }
+  return <NativePlayer {...props} useWeb={() => setWeb(true)} />;
+}
+
+function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [failure, setFailure] = useState("");
+  const { src, loading, error } = props;
+  useEffect(() => {
+    setFailure("");
+    const node = frame.current;
+    const shell = shellBridge();
+    if (!src || loading || error || !node || !shell) return;
+    const id = ++nextSession;
+    const win = window as VideoWindow;
+    let raf = 0;
+    let stopped = false;
+    const report = (session: number, message: string) => {
+      if (!stopped && session === id) setFailure(message);
+    };
+    win.__jmVideoError = report;
+    const position = () => {
+      raf = 0;
+      if (stopped) return;
+      const { left, top, width, height } = node.getBoundingClientRect();
+      const px = (v: number) => Math.round(v * window.devicePixelRatio);
+      // Hide the native surface behind web dialogs instead of covering them.
+      const hidden = document.hidden || document.querySelector('[role="dialog"],dialog[open]');
+      shell.positionVideo?.(id, px(left), px(top), hidden ? 0 : px(width), px(height));
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(position); };
+    const resize = new ResizeObserver(schedule);
+    const overlays = new MutationObserver(schedule);
+    resize.observe(node);
+    overlays.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    try {
+      shell.openVideo?.(id, src);
+      position();
+    } catch {
+      shell.closeVideo?.(id);
+      setFailure("无法启动原生播放器");
+    }
+    return () => {
+      stopped = true;
+      if (win.__jmVideoError === report) delete win.__jmVideoError;
+      resize.disconnect();
+      overlays.disconnect();
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+      shell.closeVideo?.(id);
+    };
+  }, [src, loading, error]);
+
+  return (
+    <div ref={frame} className="grid aspect-video w-full place-items-center bg-black px-4 text-center text-xs text-white">
+      {error || failure ? (
+        <div role="alert">
+          <p className="break-words">{error || failure}</p>
+          <div className="mt-3 flex justify-center gap-3">
+            {props.onRetry && <button className="rounded-full bg-white/20 px-4 py-2" onClick={props.onRetry}>重新获取地址</button>}
+            {failure && src && <button className="rounded-full bg-white/20 px-4 py-2" onClick={props.useWeb}>切换网页播放</button>}
+          </div>
+        </div>
+      ) : <div><WalkingCat className="mx-auto h-20 w-20" />{loading ? "正在获取播放地址…" : "正在启动播放器…"}</div>}
+    </div>
+  );
+}
+
+function WebPlayer(props: AcfanVideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);

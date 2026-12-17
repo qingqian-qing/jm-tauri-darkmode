@@ -58,6 +58,7 @@ import java.nio.ByteBuffer
  */
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
+  private var playback: AcfanPlayback? = null
   private var pickDirLauncher: ActivityResultLauncher<Uri?>? = null
 
   /** Set from JS while a page wants to answer the back gesture itself. */
@@ -74,6 +75,7 @@ class MainActivity : TauriActivity() {
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
+          if (playback?.exitFullscreen() == true) return
           val view = webViewRef
           if (view == null) {
             finish()
@@ -142,7 +144,14 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ShellBridge(), "JMShell")
   }
 
+  override fun onPause() {
+    playback?.pause()
+    super.onPause()
+  }
+
   override fun onDestroy() {
+    playback?.release()
+    playback = null
     webViewRef = null
     super.onDestroy()
   }
@@ -155,6 +164,48 @@ class MainActivity : TauriActivity() {
   }
 
   inner class ShellBridge {
+    @JavascriptInterface
+    fun openVideo(id: Int, url: String) {
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        playback?.release()
+        playback = null
+        try {
+          val session = AcfanPlayback(this@MainActivity, id, ::setImmersive) { message ->
+            if (playback?.id == id) {
+              playback?.release()
+              playback = null
+              notifyJs("window.__jmVideoError?.($id, ${org.json.JSONObject.quote(message)})")
+            }
+          }
+          playback = session
+          session.start(url)
+        } catch (_: Exception) {
+          playback?.release()
+          playback = null
+          notifyJs("window.__jmVideoError?.($id, '原生播放器初始化失败')")
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun positionVideo(id: Int, x: Int, y: Int, width: Int, height: Int) {
+      runOnUiThread {
+        val view = webViewRef ?: return@runOnUiThread
+        playback?.takeIf { it.id == id }?.position(view, x, y, width, height)
+      }
+    }
+
+    @JavascriptInterface
+    fun closeVideo(id: Int) {
+      runOnUiThread {
+        if (playback?.id == id) {
+          playback?.release()
+          playback = null
+        }
+      }
+    }
+
     // ---- Theme -----------------------------------------------------------
 
     @JavascriptInterface

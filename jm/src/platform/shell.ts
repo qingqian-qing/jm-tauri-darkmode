@@ -16,6 +16,9 @@
  */
 
 type ShellBridge = {
+  openVideo?: (id: number, url: string) => void;
+  positionVideo?: (id: number, x: number, y: number, w: number, h: number) => void;
+  closeVideo?: (id: number) => void;
   setImmersive?: (enabled: boolean) => void;
   setKeepScreenOn?: (enabled: boolean) => void;
   setVolumeKeyPaging?: (enabled: boolean) => void;

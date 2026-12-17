@@ -3170,7 +3170,16 @@ async fn acfan_http(
     body: Option<String>,
 ) -> Result<AcfanHttpResponse, String> {
     acfan_allowed_host(&url)?;
-    let client = http_client()?;
+    // Discovery needs the original Location. Auth refresh uses 301 as an
+    // application response; never forward signed headers or replay a POST.
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(if method.eq_ignore_ascii_case("POST") { 25 } else { 12 }));
+    if let Some(proxy) = current_socks_proxy().filter(|p| !p.trim().is_empty()) {
+        builder = builder.proxy(reqwest::Proxy::all(&proxy).map_err(|_| "代理地址无效")?);
+    }
+    let client = builder.build().map_err(|_| "网络客户端初始化失败")?;
     let method = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
         .map_err(|e| format!("acfan: invalid method: {e}"))?;
     let mut req = client.request(method, &url);
@@ -3186,7 +3195,7 @@ async fn acfan_http(
     if let Some(body) = body {
         req = req.body(body);
     }
-    let resp = req.send().await.map_err(|e| format!("acfan request failed: {e}"))?;
+    let resp = req.send().await.map_err(|e| format!("acfan request failed: {}", e.without_url()))?;
     let status = resp.status().as_u16();
     let mut out_headers = HashMap::new();
     for (key, value) in resp.headers().iter() {
@@ -3194,7 +3203,7 @@ async fn acfan_http(
             out_headers.insert(key.as_str().to_ascii_lowercase(), text.to_string());
         }
     }
-    let bytes = resp.bytes().await.map_err(|e| format!("acfan read body failed: {e}"))?;
+    let bytes = resp.bytes().await.map_err(|e| format!("acfan read body failed: {}", e.without_url()))?;
     Ok(AcfanHttpResponse {
         status,
         headers: out_headers,

@@ -45,7 +45,7 @@ export class AcfanError extends Error {
 }
 
 let baseUrl: string | null = null;
-let baseFetchedAt = 0;
+let baseExpiresAt = 0;
 let deviceId = "";
 let requestSid = "";
 let accessToken = "";
@@ -57,6 +57,9 @@ let timeOffsetMs = 0;
 let timeOffsetAt = 0;
 let guestPromise: Promise<void> | null = null;
 let pendingTimeSync: Promise<void> | null = null;
+let pendingSignKey: Promise<string> | null = null;
+let sessionVersion = 0;
+let loginAttempt = 0;
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -117,8 +120,9 @@ function initSessionIdentity(): void {
     writeStored(SID_STORAGE_KEY, requestSid);
   }
   accessToken = readStored(TOKEN_STORAGE_KEY);
-  accountName = readStored(ACCOUNT_STORAGE_KEY);
-  signKey = readStored(SIGN_KEY_STORAGE_KEY);
+  accountName = accessToken ? readStored(ACCOUNT_STORAGE_KEY) : "";
+  // Old builds stored an unbound key without a timestamp. Never reuse it.
+  writeStored(SIGN_KEY_STORAGE_KEY, "");
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -268,7 +272,7 @@ function decryptTokenResponse(encrypted: string, token: string): unknown {
     mode: CryptoJS.mode.CBC,
     padding: CryptoJS.pad.Pkcs7,
   }).toString(CryptoJS.enc.Utf8);
-  if (!text) throw new AcfanError("响应解密失败，请重新登录");
+  if (!text) throw new AcfanError("响应解密失败，请重试");
   return JSON.parse(text);
 }
 
@@ -402,7 +406,9 @@ function normalizeBase(text: string): string {
   if (!raw.includes("://")) raw = `https://${raw}`;
   try {
     const url = new URL(raw);
-    return `${url.protocol}//${url.host}`;
+    if (url.protocol !== "https:" || url.port || url.username || url.password ||
+        !(url.hostname.endsWith(".work") || url.hostname.endsWith(".acfan.com") || url.hostname === "acfan.com")) return DEFAULT_BASE;
+    return url.origin;
   } catch {
     return DEFAULT_BASE;
   }
@@ -431,14 +437,42 @@ function remarkDomain(payload: unknown, remark: string): string | null {
   return null;
 }
 
-async function rawHttp(
+async function withTimeout<T>(task: Promise<T>, ms: number, message: string, controller?: AbortController): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller?.abort();
+      reject(new AcfanError(message));
+    }, ms);
+  });
+  try {
+    return await Promise.race([task, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function rawHttp(
   method: string,
   url: string,
   headers: Record<string, string>,
   body?: string,
+  timeoutMs = method === "POST" ? 26_000 : 13_000,
+): Promise<AcfanHttpResponse> {
+  const controller = new AbortController();
+  return withTimeout(requestHttp(method, url, headers, body, controller.signal), timeoutMs, "网络请求超时", controller);
+}
+
+async function requestHttp(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  signal: AbortSignal,
 ): Promise<AcfanHttpResponse> {
   if (isTauriRuntime()) {
     const { invoke } = await import("@tauri-apps/api/core");
+    if (signal.aborted) throw new AcfanError("网络请求超时");
     return invoke<AcfanHttpResponse>("acfan_http", {
       method,
       url,
@@ -446,7 +480,7 @@ async function rawHttp(
       body: body ?? null,
     });
   }
-  const response = await fetch(url, { method, headers, body });
+  const response = await fetch(url, { method, headers, body, signal, redirect: "manual" });
   const responseHeaders: Record<string, string> = {};
   response.headers.forEach((value, key) => {
     responseHeaders[key.toLowerCase()] = value;
@@ -460,13 +494,13 @@ function discoverBase(): Promise<string> {
 }
 
 async function resolveBase(): Promise<string> {
-  if (baseUrl && Date.now() - baseFetchedAt < 30 * 60 * 1000) return baseUrl;
+  if (baseUrl && Date.now() < baseExpiresAt) return baseUrl;
   let discovered: string | null = null;
   try {
     const landing = await rawHttp("GET", "https://acfan.com", {
       Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
       "User-Agent": "Mozilla/5.0",
-    });
+    }, undefined, 3500);
     let landingUrl = "";
     const location = landing.headers.location ?? "";
     if (location) {
@@ -483,12 +517,12 @@ async function resolveBase(): Promise<string> {
     }
     if (landingUrl) {
       const work = new URL(landingUrl);
-      if (work.hostname.endsWith(".work")) {
+      if (work.protocol === "https:" && !work.port && work.hostname.endsWith(".work")) {
         const listUrl = `${work.protocol}//${work.host}/web/new/address/api/list`;
         const list = await rawHttp("GET", listUrl, {
           Accept: "application/json, text/plain;q=0.9, */*;q=0.8",
           "User-Agent": "Mozilla/5.0",
-        });
+        }, undefined, 3500);
         try {
           const json = JSON.parse(list.body);
           const domain = remarkDomain(json, "在线H5观看");
@@ -501,8 +535,8 @@ async function resolveBase(): Promise<string> {
   } catch {
     // Use the last known working base below.
   }
-  baseUrl = discovered || DEFAULT_BASE;
-  baseFetchedAt = Date.now();
+  baseUrl = discovered || baseUrl || DEFAULT_BASE;
+  baseExpiresAt = Date.now() + (discovered ? 30 : 1) * 60 * 1000;
   return baseUrl;
 }
 
@@ -558,11 +592,12 @@ type SendOptions = {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   auth?: boolean;
-  includeAuthHeader?: boolean;
+  includeGuest?: boolean;
   isSensitive?: boolean;
   travelerKey?: string;
   noRetry?: boolean;
   attempt?: number;
+  timeoutMs?: number;
 };
 
 async function send(path: string, options: SendOptions = {}): Promise<AcfanPayload> {
@@ -571,6 +606,7 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
   if (needsAuth && !accessToken) {
     await ensureGuestSession();
   }
+  const version = sessionVersion;
   const base = await discoverBase();
   const query: Record<string, string> = {};
   if (options.query) {
@@ -590,31 +626,33 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
   const { headers, timestamp } = await buildHeaders(
     method,
     path,
-    needsAuth || Boolean(options.includeAuthHeader),
+    needsAuth || Boolean(options.includeGuest && !accountName),
     options.isSensitive ? bodyText : undefined,
   );
   const attempt = options.attempt ?? 0;
+  const canRetry = method === "GET" && !options.noRetry;
+  if (version !== sessionVersion && (needsAuth || options.travelerKey || options.includeGuest)) throw new AcfanError("会话已更新，请重试。");
   let response: AcfanHttpResponse;
   try {
-    response = await rawHttp(method, url, headers, bodyText);
+    response = await rawHttp(method, url, headers, bodyText, options.timeoutMs);
     if ([408, 502, 503, 504].includes(response.status)) throw new Error("transient");
   } catch {
     // Rebuild the timestamp and signature, but never replay a write.
-    if (method === "GET" && attempt < 2 && (!headers.aut || headers.aut === accessToken)) {
-      await new Promise(resolve => setTimeout(resolve, attempt ? 800 : 250));
-      if (headers.aut && headers.aut !== accessToken) throw new AcfanError("账号已切换");
+    if (canRetry && attempt < 1 && version === sessionVersion) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      if (version !== sessionVersion) throw new AcfanError("账号已切换");
       return send(path, { ...options, attempt: attempt + 1 });
     }
     throw new AcfanError(method === "GET" ? "连接 AcFan 失败，请检查网络后重试。" : "连接中断，请先确认操作是否成功。");
   }
-  if (headers.aut && headers.aut !== accessToken) throw new AcfanError("会话已更新，请重试。");
-  const refreshHeader = response.headers["refresh-authorization"];
-  if (response.status === 301 && refreshHeader) {
-    accessToken = refreshHeader.trim();
-    writeStored(TOKEN_STORAGE_KEY, accessToken);
-    if (!options.noRetry) {
-      return send(path, { ...options, noRetry: true });
-    }
+  if (version !== sessionVersion && needsAuth) {
+    throw new AcfanError("会话已更新，请重试。");
+  }
+  const refreshHeader = response.headers["refresh-authorization"]?.trim();
+  if (response.status === 301 && refreshHeader && headers.aut && needsAuth) {
+    setSession(refreshHeader, accountName);
+    if (canRetry) return send(path, { ...options, noRetry: true });
+    throw new AcfanError(method === "POST" ? "会话已更新，请先确认操作是否成功。" : "会话已更新，请重试。");
   }
   let root: unknown;
   try {
@@ -622,41 +660,43 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
   } catch {
     throw new AcfanError(`接口返回了无法解析的内容（HTTP ${response.status}）`);
   }
-  if (response.status < 200 || response.status >= 300) {
-    const object = root as Json;
-    const message = String(object?.msg ?? object?.message ?? `请求失败（HTTP ${response.status}）`);
-    const code = Number(object?.code);
-    if ((code === 1001 || code === 1003) && needsAuth && !options.noRetry) {
-      invalidateSession();
-      await ensureGuestSession();
-      return send(path, { ...options, noRetry: true });
-    }
-    throw new AcfanError(message, Number.isFinite(code) ? code : undefined);
-  }
   try {
+    if (response.status < 200 || response.status >= 300) {
+      const object = root as Json;
+      const message = String(object?.msg ?? object?.message ?? `请求失败（HTTP ${response.status}）`);
+      const code = Number(object?.code);
+      throw new AcfanError(message, Number.isFinite(code) ? code : undefined);
+    }
     return parseResponse(root, options.travelerKey, timestamp);
   } catch (error) {
-    if (error instanceof AcfanError && (error.code === 1001 || error.code === 1003) && needsAuth && !options.noRetry) {
-      invalidateSession();
-      await ensureGuestSession();
+    // A resource-level denial must never silently replace a signed-in account
+    // with a guest. Only an anonymous read may renew and retry once.
+    if (error instanceof AcfanError && (error.code === 1001 || error.code === 1003) &&
+        needsAuth && !accountName && canRetry) {
+      setSession("", "");
       return send(path, { ...options, noRetry: true });
     }
     throw error;
   }
 }
 
-function invalidateSession(): void {
-  accessToken = "";
-  accountName = "";
-  signKey = "";
-  signKeyAt = 0;
-  signKeyToken = "";
-  writeStored(TOKEN_STORAGE_KEY, "");
-  writeStored(ACCOUNT_STORAGE_KEY, "");
-  writeStored(SIGN_KEY_STORAGE_KEY, "");
+function setSession(token: string, account: string, payload?: unknown): void {
+  sessionVersion += 1;
+  guestPromise = null;
+  // A GET may renew the token in the middle of fetching its own sign key.
+  // Invalidate the pending lookup on account changes, not transparent refresh.
+  if (account !== accountName) pendingSignKey = null;
+  accessToken = token;
+  accountName = account;
+  signKey = firstString(payload, ["signKey"]);
+  signKeyAt = signKey ? Date.now() : 0;
+  signKeyToken = signKey ? token : "";
+  writeStored(TOKEN_STORAGE_KEY, token);
+  writeStored(ACCOUNT_STORAGE_KEY, account);
 }
 
 async function createGuestSession(): Promise<void> {
+  const version = sessionVersion;
   const publicKeyPayload = await send("user/public-key/v1", { auth: false });
   const publicKey = firstString(publicKeyPayload.value, ["publicKey", "public_key"]);
   if (!publicKey) throw new AcfanError("获取平台公钥失败");
@@ -665,6 +705,7 @@ async function createGuestSession(): Promise<void> {
     { projectType: 1, code: "{}", deviceId },
     publicKey,
   );
+  if (sessionVersion !== version) throw new AcfanError("会话已更新，请重试。");
   const response = await send(`user/traveler/${travelerKey}/login/v1`, {
     method: "POST",
     body: encryptedBody,
@@ -672,30 +713,24 @@ async function createGuestSession(): Promise<void> {
     isSensitive: true,
     travelerKey,
   });
-  const token = accessTokenIn(response.value) ?? accessTokenIn((response.value as Json)?.token ? response.value : null);
+  if (sessionVersion !== version) throw new AcfanError("会话已更新，请重试。");
+  const token = accessTokenIn(response.value);
   if (!token) {
     throw new AcfanError("AcFan 游客会话暂时不可用（服务器返回空会话）");
   }
-  accessToken = token;
-  const loginValue = response.value && typeof response.value === "object" ? (response.value as Json) : null;
-  const loginSignKey = loginValue?.signKey;
-  if (typeof loginSignKey === "string" && loginSignKey) {
-    signKey = loginSignKey;
-    signKeyAt = Date.now();
-    signKeyToken = accessToken;
-  }
-  writeStored(TOKEN_STORAGE_KEY, accessToken);
+  setSession(token, "", response.value);
 }
 
 async function ensureGuestSession(): Promise<void> {
   if (accessToken) return;
   if (!guestPromise) {
-    guestPromise = createGuestSession().finally(() => {
-      guestPromise = null;
+    const pending = createGuestSession().finally(() => {
+      if (guestPromise === pending) guestPromise = null;
     });
+    guestPromise = pending;
   }
   await guestPromise;
-  initSessionIdentity();
+  if (!accessToken) throw new AcfanError("会话已更新，请重试。");
 }
 
 export async function acfanRequest(
@@ -711,50 +746,15 @@ export async function acfanRequest(
   return send(path, { ...options, isSensitive: options.method === "POST" });
 }
 
-export async function acfanLogin(accountInput: string, password: string): Promise<string> {
-  initSessionIdentity();
-  const account = accountInput.trim();
-  if (!/^[A-Za-z0-9]{6,12}$/.test(account)) {
-    throw new AcfanError("账号需为 6–12 位英文字母或数字");
-  }
-  if (password.length < 6 || password.length > 20) {
-    throw new AcfanError("密码需为 6–20 位");
-  }
-  const publicKeyPayload = await send("user/public-key/v1", { auth: false });
-  const publicKey = firstString(publicKeyPayload.value, ["publicKey", "public_key"]);
-  if (!publicKey) throw new AcfanError("获取平台公钥失败");
-  const encryptedBody = await encryptParameters({ account, password }, publicKey);
-  // A guest token may exist already; the account login endpoint still uses it
-  // for compatibility. If it fails with 1001 we clear it and retry.
-  try {
-    const response = await send("user/account/login/v2", {
-      method: "POST",
-      body: encryptedBody,
-      auth: false,
-      includeAuthHeader: Boolean(accessToken),
-      isSensitive: true,
-    });
-    const token = accessTokenIn(response.value);
-    if (!token) throw new AcfanError("登录失败：服务器未返回会话");
-    accessToken = token;
-    accountName = account;
-    const value = response.value && typeof response.value === "object" ? (response.value as Json) : null;
-    if (typeof value?.signKey === "string" && value.signKey) {
-      signKey = value.signKey;
-      signKeyAt = Date.now();
-      signKeyToken = accessToken;
-      writeStored(SIGN_KEY_STORAGE_KEY, signKey);
-    }
-    writeStored(TOKEN_STORAGE_KEY, accessToken);
-    writeStored(ACCOUNT_STORAGE_KEY, accountName);
-    return accountName;
-  } catch (error) {
-    if (error instanceof AcfanError) throw error;
-    throw new AcfanError("登录失败，请检查账号密码或网络");
-  }
+export function acfanLogin(account: string, password: string): Promise<string> {
+  return authenticate(account, password, false, ++loginAttempt);
 }
 
-export async function acfanRegister(accountInput: string, password: string): Promise<string> {
+export function acfanRegister(account: string, password: string): Promise<string> {
+  return authenticate(account, password, true, ++loginAttempt);
+}
+
+async function authenticate(accountInput: string, password: string, register: boolean, attempt: number): Promise<string> {
   initSessionIdentity();
   const account = accountInput.trim();
   if (!/^[A-Za-z0-9]{6,12}$/.test(account)) {
@@ -763,51 +763,51 @@ export async function acfanRegister(accountInput: string, password: string): Pro
   if (password.length < 6 || password.length > 20) {
     throw new AcfanError("密码需为 6–20 位");
   }
+  const checkAttempt = () => {
+    if (attempt !== loginAttempt) throw new AcfanError("登录请求已取消");
+  };
   const publicKeyPayload = await send("user/public-key/v1", { auth: false });
   const publicKey = firstString(publicKeyPayload.value, ["publicKey", "public_key"]);
   if (!publicKey) throw new AcfanError("获取平台公钥失败");
   const encryptedBody = await encryptParameters({ account, password }, publicKey);
-  let hasGuest = Boolean(accessToken);
-  if (!hasGuest) {
+  checkAttempt();
+  if (register && !accessToken) {
     try {
       await ensureGuestSession();
-      hasGuest = Boolean(accessToken);
     } catch {
       // Public registration still works without a guest session.
     }
+    checkAttempt();
   }
-  const path = hasGuest ? "user/register/v2" : "user/public/register/v2";
+  // Preserve existing guest context without requiring a guest login or
+  // sending credentials from a previously signed-in account.
+  const path = register
+    ? (accessToken ? "user/register/v2" : "user/public/register/v2")
+    : "user/account/login/v2";
   const response = await send(path, {
     method: "POST",
     body: encryptedBody,
-    auth: hasGuest,
-    includeAuthHeader: hasGuest,
+    auth: register && Boolean(accessToken),
+    includeGuest: !register,
     isSensitive: true,
   });
+  checkAttempt();
   const token = accessTokenIn(response.value);
   if (token) {
-    accessToken = token;
-    accountName = account;
-    const value = response.value && typeof response.value === "object" ? (response.value as Json) : null;
-    if (typeof value?.signKey === "string" && value.signKey) {
-      signKey = value.signKey;
-      signKeyAt = Date.now();
-      signKeyToken = accessToken;
-      writeStored(SIGN_KEY_STORAGE_KEY, signKey);
-    }
-    writeStored(TOKEN_STORAGE_KEY, accessToken);
-    writeStored(ACCOUNT_STORAGE_KEY, accountName);
-    return accountName;
+    pendingSignKey = null;
+    setSession(token, account, response.value);
+    return account;
   }
-  // Some server versions return an empty success payload after registration;
-  // log in with the same credentials to obtain the session.
-  return acfanLogin(account, password);
+  if (!register) throw new AcfanError("登录失败：服务器未返回会话");
+  // Registration succeeded without returning a session. Never repeat it.
+  return authenticate(account, password, false, attempt);
 }
 
 export function acfanLogout(): void {
-  invalidateSession();
-  baseUrl = null;
-  baseFetchedAt = 0;
+  initSessionIdentity();
+  loginAttempt += 1;
+  pendingSignKey = null;
+  setSession("", "");
 }
 
 export function acfanMe(): { account: string; loggedIn: boolean } {
@@ -815,55 +815,56 @@ export function acfanMe(): { account: string; loggedIn: boolean } {
   return { account: accountName, loggedIn: Boolean(accountName && accessToken) };
 }
 
-async function syncServerTime(force = false): Promise<void> {
+async function syncServerTime(force: boolean): Promise<void> {
   if (!force && timeOffsetAt > 0 && Date.now() - timeOffsetAt < 10 * 60 * 1000) return;
-  if (pendingTimeSync) {
-    await pendingTimeSync;
-    return;
-  }
-  pendingTimeSync = (async () => {
-    try {
-      const payload = await acfanRequest("v2/m3u8/play/time", { auth: true });
-      const value = payload.value as Json | null;
+  // The clock endpoint is public. It must not race signKey for token renewal.
+  pendingTimeSync ??= send("v2/m3u8/play/time", { auth: false, timeoutMs: 5000 })
+    .then(({ value }) => {
       const serverMs = Number(value?.unixMilliseconds) || Number(value?.unixSeconds) * 1000;
-      if (Number.isFinite(serverMs) && serverMs > 0) {
-        timeOffsetMs = serverMs - Date.now();
-        timeOffsetAt = Date.now();
-      }
-    } finally {
-      pendingTimeSync = null;
-    }
-  })();
+      if (!Number.isFinite(serverMs) || serverMs <= 0) throw new AcfanError("同步播放时间失败");
+      timeOffsetAt = Date.now();
+      timeOffsetMs = serverMs - timeOffsetAt;
+    })
+    .finally(() => { pendingTimeSync = null; });
   await pendingTimeSync;
 }
 
-async function ensureSignKey(): Promise<string> {
-  if (signKey && signKeyToken === accessToken && Date.now() - signKeyAt < 24 * 60 * 60 * 1000) {
+async function ensureSignKey(force: boolean): Promise<string> {
+  if (!force && signKey && signKeyToken === accessToken && Date.now() - signKeyAt < 24 * 60 * 60 * 1000) {
     return signKey;
   }
-  const payload = await acfanRequest("v2/m3u8/play/signKey", { auth: true });
-  const value = payload.value as Json | null;
-  const key = typeof value?.signKey === "string" ? value.signKey : typeof payload.value === "string" ? payload.value : "";
-  if (!key) throw new AcfanError("获取播放签名失败");
-  signKey = key;
-  signKeyAt = Date.now();
-  signKeyToken = accessToken;
-  writeStored(SIGN_KEY_STORAGE_KEY, signKey);
-  return key;
+  if (!pendingSignKey) {
+    const pending = send("v2/m3u8/play/signKey", { timeoutMs: 5000 })
+      .then(({ value }) => {
+        if (pendingSignKey !== pending) throw new AcfanError("登录状态已变化，请重试");
+        const key = typeof value === "string" ? value.trim() : firstString(value, ["signKey"]);
+        if (!key) throw new AcfanError("获取播放签名失败");
+        signKey = key;
+        signKeyAt = Date.now();
+        signKeyToken = accessToken;
+        return key;
+      })
+      .finally(() => { if (pendingSignKey === pending) pendingSignKey = null; });
+    pendingSignKey = pending;
+  }
+  return pendingSignKey;
 }
 
-export async function buildAcfanPlaybackUrl(
+export function buildAcfanPlaybackUrl(
   path: string,
   authKey: string,
   domain?: string | null,
   refresh = false,
 ): Promise<string> {
+  return withTimeout(playbackUrl(path, authKey, domain, refresh), 18_000, "获取播放地址超时，请检查网络后重试");
+}
+
+async function playbackUrl(path: string, authKey: string, domain: string | null | undefined, refresh: boolean): Promise<string> {
   initSessionIdentity();
   if (!accessToken) await ensureGuestSession();
-  if (refresh) signKeyAt = 0;
-  const [, key, base] = await Promise.all([syncServerTime(refresh), ensureSignKey(), discoverBase()]);
+  const [, key, base] = await Promise.all([syncServerTime(refresh), ensureSignKey(refresh), discoverBase()]);
   const token = accessToken;
-  if (!token || signKeyToken !== token) throw new AcfanError("登录状态已变化，请重试");
+  if (!token || signKeyToken !== token || key !== signKey) throw new AcfanError("登录状态已变化，请重试");
   const ts = Math.floor((Date.now() + timeOffsetMs) / 1000);
   const nonce = crypto.randomUUID
     ? crypto.randomUUID()

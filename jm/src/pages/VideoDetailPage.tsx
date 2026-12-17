@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   Download,
   Heart,
@@ -10,7 +9,6 @@ import {
   MessageCircle,
   Play,
   Send,
-  UserRound,
 } from "lucide-react";
 
 import Loading from "../components/Loading";
@@ -19,7 +17,8 @@ import AcfanImage from "../acfan/AcfanImage";
 import AcfanLoginDialog from "../acfan/AcfanLoginDialog";
 import AcfanVideoPlayer from "../acfan/AcfanVideoPlayer";
 import { shellBridge } from "../platform/shell";
-import { acfanMe, acfanRequest, buildAcfanPlaybackUrl } from "../acfan/client";
+import { DetailHeader, usePlaybackAddress } from "../acfan/AcfanDetailUi";
+import { acfanMe, acfanRequest } from "../acfan/client";
 import {
   normalizeCdnLines,
   normalizeComments,
@@ -47,11 +46,7 @@ export default function VideoDetailPage() {
   const [cdnId, setCdnId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [playUrl, setPlayUrl] = useState<string | null>(null);
-  const [playLoading, setPlayLoading] = useState(false);
-  const [playError, setPlayError] = useState<string | null>(null);
-  const [playKey, setPlayKey] = useState(0);
-  const lastRetry = useRef(0);
+  const [showComments, setShowComments] = useState(false);
   const [comments, setComments] = useState<AcfanComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentRefresh, setCommentRefresh] = useState(0);
@@ -72,10 +67,11 @@ export default function VideoDetailPage() {
     setLoading(true);
     setError("");
     setDetail(null);
+    setShowComments(false);
     setDownloadState("idle");
     setDownloadProgress({ done: 0, total: 0 });
     setDownloadMessage("");
-    setEpisodes((previous) => previous.some((item) => item.id === videoId) ? previous : []);
+    setEpisodes((previous) => (previous.some((item) => item.id === videoId) ? previous : []));
     setCdnLines([]);
     setCdnId("");
     setCommentError("");
@@ -143,40 +139,12 @@ export default function VideoDetailPage() {
     };
   }, [videoId, commentRefresh, account.account]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!detail) {
-      setPlayUrl(null);
-      setPlayError(null);
-      setPlayLoading(false);
-      return;
-    }
-    const path = detail.videoUrl || detail.hevcVideoUrl;
-    if (!path || !detail.canWatch) {
-      setPlayUrl(null);
-      setPlayLoading(false);
-      setPlayError(detail.canWatch ? "当前视频没有可用播放源" : "当前账号没有此视频的播放权限");
-      return;
-    }
-    setPlayLoading(true);
-    setPlayError(null);
-    setPlayUrl(null);
-    void (async () => {
-      try {
-        const refresh = lastRetry.current !== playKey;
-        lastRetry.current = playKey;
-        const url = await buildAcfanPlaybackUrl(path, detail.authKey, selectedDomain, refresh);
-        if (!cancelled) setPlayUrl(url);
-      } catch (e) {
-        if (!cancelled) setPlayError(errorText(e));
-      } finally {
-        if (!cancelled) setPlayLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [detail, selectedDomain, playKey]);
+  const path = detail?.canWatch ? detail.videoUrl || detail.hevcVideoUrl : "";
+  const { playUrl, playLoading, playError, retry } = usePlaybackAddress(
+    path,
+    detail?.authKey ?? "",
+    selectedDomain,
+  );
 
   const submitComment = async () => {
     const content = commentText.trim();
@@ -212,9 +180,8 @@ export default function VideoDetailPage() {
         import("@tauri-apps/api/core"),
         import("@tauri-apps/api/event"),
       ]);
-      unlisten = await listen<{ done: number; total: number }>(
-        "acfan-download-progress",
-        (event) => setDownloadProgress(event.payload),
+      unlisten = await listen<{ done: number; total: number }>("acfan-download-progress", (event) =>
+        setDownloadProgress(event.payload),
       );
       const result = await invoke<{ path: string; file_name: string; size: number }>(
         "acfan_download_video",
@@ -240,220 +207,240 @@ export default function VideoDetailPage() {
   };
 
   return (
-    <div className="safe-area-top safe-area-bottom min-h-screen bg-zinc-100 p-4 text-zinc-900 sm:p-6">
-      <div className="mx-auto w-full max-w-[900px] space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-1.5 rounded-pill border border-zinc-300 bg-surface px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回
-          </button>
-          {!account.loggedIn ? (
-            <button
-              type="button"
-              onClick={() => setLoginOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-pill border border-zinc-300 bg-surface px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-50"
-            >
-              <UserRound className="h-3.5 w-3.5" />
-              登录 AcFan
-            </button>
-          ) : null}
-        </div>
+    <div className="safe-area-bottom min-h-screen bg-surface pt-[var(--safe-area-top)] text-zinc-900">
+      <div className="mx-auto w-full max-w-[1100px]">
+        <DetailHeader
+          title="视频详情"
+          back={() => navigate(-1)}
+          login={account.loggedIn ? undefined : () => setLoginOpen(true)}
+        />
 
         {error ? (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700">
             {error}
-            <button type="button" className="ml-3 underline" onClick={() => setReload((n) => n + 1)}>重试</button>
+            <button type="button" className="ml-3 underline" onClick={() => setReload((n) => n + 1)}>
+              重试
+            </button>
           </div>
-        ) : null}
-
-        {episodes.length > 1 ? (
-          <section className="rounded-lg border border-zinc-200 bg-surface p-3">
-            <h2 className="mb-2 text-sm font-medium">选集 · 共 {episodes.length} 集</h2>
-            <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
-              {episodes.map((episode) => (
-                <button
-                  key={episode.id}
-                  type="button"
-                  aria-pressed={episode.id === videoId}
-                  disabled={episode.id === videoId || commentBusy}
-                  onClick={() => {
-                    setLoading(true);
-                    navigate(`/video/${encodeURIComponent(episode.id)}`, { replace: true, state: location.state });
-                  }}
-                  className={`rounded-md px-3 py-2 text-xs ${episode.id === videoId ? "bg-accent text-accent-fg" : "bg-zinc-100 text-zinc-600"}`}
-                >
-                  {episode.title}
-                </button>
-              ))}
-            </div>
-          </section>
         ) : null}
 
         {loading ? (
           <Loading className="min-h-[45vh]" label="正在加载视频详情" />
         ) : detail ? (
-          <>
-            <AcfanVideoPlayer
-              key={videoId}
-              src={playUrl}
-              mediaKey={videoId}
-              title={detail.title}
-              loading={playLoading}
-              error={playError}
-              onRetry={detail.canWatch ? () => setPlayKey((value) => value + 1) : undefined}
-              onDownload={detail.canWatch ? () => void downloadVideo() : undefined}
-              downloading={downloadState === "downloading"}
-            />
+          <div className="grid items-start min-[850px]:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+            <div className="min-w-0 min-[850px]:sticky min-[850px]:top-[var(--safe-area-top)]">
+              <AcfanVideoPlayer
+                key={videoId}
+                src={playUrl}
+                mediaKey={videoId}
+                title={detail.title}
+                loading={playLoading}
+                error={
+                  !detail.canWatch
+                    ? "当前账号没有此视频的播放权限"
+                    : !path
+                      ? "当前视频没有可用播放源"
+                      : playError
+                }
+                onRetry={path ? retry : undefined}
+                onDownload={detail.canWatch ? () => void downloadVideo() : undefined}
+                downloading={downloadState === "downloading"}
+              />
 
-            {detail.canWatch && cdnLines.some((line) => line.domain) ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto">
-                <span className="flex-none text-[11px] text-zinc-500">线路</span>
-                {[{ id: "", name: "默认" }, ...cdnLines.filter((line) => line.domain)].map((line) => (
-                  <button
-                    key={line.id}
-                    type="button"
-                    onClick={() => setCdnId(line.id)}
-                    className={[
-                      "flex-none rounded-pill px-2.5 py-1 text-[11px] transition-colors",
-                      cdnId === line.id
-                        ? "bg-accent font-medium text-accent-fg"
-                        : "bg-surface text-zinc-600 hover:text-zinc-900",
-                    ].join(" ")}
-                  >
-                    {line.name}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            <section className="rounded-lg border border-zinc-200 bg-surface p-4 shadow-sm">
-              <div className="flex gap-3">
-                <AcfanImage
-                  zoomable
-                  src={detail.cover || detail.banner}
-                  alt={detail.title}
-                  thumb={false}
-                  className="h-28 w-20 flex-none rounded-md object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <h1 className="break-words text-base font-semibold leading-6 text-zinc-900">
-                    {detail.title}
-                  </h1>
-                  <div className="mt-1 text-xs text-zinc-500">{detail.uploader}</div>
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
-                    <span className="inline-flex items-center gap-1">
-                      <Play className="h-3 w-3" />
-                      {detail.watchCount}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Heart className="h-3 w-3" />
-                      {detail.likeCount}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <MessageCircle className="h-3 w-3" />
-                      {detail.commentCount}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              {detail.tags.length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {detail.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-pill bg-zinc-100 px-2.5 py-1 text-[11px] text-zinc-600"
+              {detail.canWatch && cdnLines.some((line) => line.domain) ? (
+                <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-2">
+                  <span className="flex-none text-[11px] text-zinc-500">线路</span>
+                  {[{ id: "", name: "默认" }, ...cdnLines.filter((line) => line.domain)].map((line) => (
+                    <button
+                      key={line.id}
+                      type="button"
+                      aria-pressed={cdnId === line.id}
+                      onClick={() => setCdnId(line.id)}
+                      className={[
+                        "flex-none rounded-pill px-3 py-2 text-xs transition-colors",
+                        cdnId === line.id
+                          ? "bg-accent font-medium text-accent-fg"
+                          : "bg-surface text-zinc-600 hover:text-zinc-900",
+                      ].join(" ")}
                     >
-                      {tag}
-                    </span>
+                      {line.name}
+                    </button>
                   ))}
                 </div>
               ) : null}
-              {detail.synopsis ? (
-                <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-6 text-zinc-700">
-                  {detail.synopsis}
-                </p>
-              ) : null}
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">
-                <button
-                  type="button"
-                  disabled={!playUrl || !detail.canWatch || downloadState === "downloading"}
-                  onClick={() => void downloadVideo()}
-                  className="inline-flex items-center gap-1.5 rounded-pill bg-accent px-4 py-2 text-xs font-medium text-accent-fg disabled:opacity-50"
-                >
-                  {downloadState === "downloading" ? (
-                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" />
-                  )}
-                  {downloadState === "downloading"
-                    ? downloadProgress.total
-                      ? `下载中 ${Math.round((downloadProgress.done / downloadProgress.total) * 100)}%`
-                      : "准备下载…"
-                    : "下载视频"}
-                </button>
-                <span className="text-[11px] text-zinc-500">保存到手机 下载/JM</span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex border-b border-zinc-200" aria-label="视频信息">
+                {[false, true].map((commentsTab) => (
+                  <button
+                    key={String(commentsTab)}
+                    type="button"
+                    aria-pressed={showComments === commentsTab}
+                    className="flex-1 text-sm font-medium"
+                    onClick={() => setShowComments(commentsTab)}
+                  >
+                    <span
+                      className={`inline-block border-b-[3px] px-2 py-3 ${showComments === commentsTab ? "border-accent text-accent" : "border-transparent text-zinc-600"}`}
+                    >
+                      {commentsTab ? (
+                        <>
+                          评论{" "}
+                          <sup className="rounded-full bg-red-600 px-1 text-[10px] text-white">
+                            {detail.commentCount || comments.length}
+                          </sup>
+                        </>
+                      ) : (
+                        "简介"
+                      )}
+                    </span>
+                  </button>
+                ))}
               </div>
-              {downloadMessage ? (
-                <div
-                  className={`mt-2 flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-5 ${
-                    downloadState === "error"
-                      ? "border border-red-200 bg-red-50 text-red-700"
-                      : "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                  }`}
-                >
-                  {downloadState === "error" ? (
-                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-none" />
-                  ) : (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-none" />
-                  )}
-                  <span className="min-w-0 break-all">{downloadMessage}</span>
+              <section hidden={showComments} className="p-3">
+                <div className="flex items-center gap-3 rounded-2xl bg-accent/5 p-2.5">
+                  <AcfanImage
+                    zoomable
+                    src={detail.cover || detail.banner}
+                    alt={detail.title}
+                    thumb={false}
+                    className="h-12 w-16 flex-none rounded-xl object-cover"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">{detail.uploader || "AcFan"}</div>
+                    <div className="text-xs text-zinc-600">{detail.createdAt.slice(0, 10)}</div>
+                  </div>
                 </div>
-              ) : null}
-            </section>
-
-            <section className="rounded-lg border border-zinc-200 bg-surface p-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-900">评论</h2>
-                <span className="text-[11px] text-zinc-400">{comments.length}</span>
-              </div>
-              <div className="mt-3 flex items-start gap-2">
-                <textarea
-                  value={commentText}
-                  onChange={(event) => setCommentText(event.target.value)}
-                  className="min-h-16 min-w-0 flex-1 resize-y rounded-md border border-zinc-300 bg-surface p-2.5 text-sm outline-none focus:border-accent"
-                  placeholder={account.loggedIn ? "发表评论…" : "登录 AcFan 后可发表评论"}
-                  onFocus={() => {
-                    if (!account.loggedIn) setLoginOpen(true);
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={commentBusy || !commentText.trim()}
-                  onClick={() => void submitComment()}
-                  className="inline-flex h-10 flex-none items-center gap-1.5 rounded-pill bg-accent px-3.5 text-xs font-medium text-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  {commentBusy ? "发送中" : "发送"}
-                </button>
-              </div>
-              {commentError ? (
-                <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                  {commentError}
+                <h2 className="mt-4 break-words text-xl font-bold leading-7">{detail.title}</h2>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Play className="h-3 w-3" />
+                    {detail.watchCount}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Heart className="h-3 w-3" />
+                    {detail.likeCount}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <MessageCircle className="h-3 w-3" />
+                    {detail.commentCount}
+                  </span>
                 </div>
-              ) : null}
-              <div className="mt-4">
-                {commentsLoading ? (
-                  <div className="py-4 text-center text-xs text-zinc-500">正在加载评论…</div>
-                ) : (
-                  <AcfanCommentList comments={comments} />
-                )}
-              </div>
-            </section>
-          </>
+                {detail.tags.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {detail.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-lg border border-accent/15 bg-accent/10 px-3 py-1 text-xs text-zinc-700"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {detail.synopsis ? (
+                  <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-accent/5 p-3 text-[13px] leading-6 text-zinc-700">
+                    {detail.synopsis}
+                  </p>
+                ) : null}
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">
+                  <button
+                    type="button"
+                    disabled={!playUrl || !detail.canWatch || downloadState === "downloading"}
+                    onClick={() => void downloadVideo()}
+                    className="inline-flex items-center gap-1.5 rounded-pill bg-accent px-4 py-2 text-xs font-medium text-accent-fg disabled:opacity-50"
+                  >
+                    {downloadState === "downloading" ? (
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {downloadState === "downloading"
+                      ? downloadProgress.total
+                        ? `下载中 ${Math.round((downloadProgress.done / downloadProgress.total) * 100)}%`
+                        : "准备下载…"
+                      : "下载视频"}
+                  </button>
+                  <span className="text-[11px] text-zinc-500">保存到手机 下载/JM</span>
+                </div>
+                {downloadMessage ? (
+                  <div
+                    className={`mt-2 flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-5 ${
+                      downloadState === "error"
+                        ? "border border-red-200 bg-red-50 text-red-700"
+                        : "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {downloadState === "error" ? (
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                    ) : (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                    )}
+                    <span className="min-w-0 break-all">{downloadMessage}</span>
+                  </div>
+                ) : null}
+                {episodes.length > 1 ? (
+                  <section className="mt-4 border-t border-zinc-200 pt-4">
+                    <h2 className="mb-2 text-sm font-medium">系列影片 · 共 {episodes.length} 集</h2>
+                    <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+                      {episodes.map((episode) => (
+                        <button
+                          key={episode.id}
+                          type="button"
+                          aria-pressed={episode.id === videoId}
+                          disabled={episode.id === videoId || commentBusy}
+                          onClick={() => {
+                            setLoading(true);
+                            navigate(`/video/${encodeURIComponent(episode.id)}`, {
+                              replace: true,
+                              state: location.state,
+                            });
+                          }}
+                          className={`rounded-md px-3 py-2 text-xs ${episode.id === videoId ? "bg-accent text-accent-fg" : "bg-zinc-100 text-zinc-600"}`}
+                        >
+                          {episode.title}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+              </section>
+              <section hidden={!showComments} className="px-3 pb-4">
+                <div className="mt-3 flex items-start gap-2">
+                  <textarea
+                    rows={1}
+                    value={commentText}
+                    onChange={(event) => setCommentText(event.target.value)}
+                    className="min-h-11 min-w-0 flex-1 resize-y rounded-2xl border border-transparent bg-accent/5 p-2.5 text-sm outline-none focus:border-accent"
+                    placeholder={account.loggedIn ? "发表评论…" : "登录 AcFan 后可发表评论"}
+                    onFocus={() => {
+                      if (!account.loggedIn) setLoginOpen(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={commentBusy || !commentText.trim()}
+                    onClick={() => void submitComment()}
+                    className="inline-flex h-10 flex-none items-center gap-1.5 rounded-pill bg-accent px-3.5 text-xs font-medium text-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {commentBusy ? "发送中" : "发送"}
+                  </button>
+                </div>
+                {commentError ? (
+                  <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {commentError}
+                  </div>
+                ) : null}
+                <div className="mt-4">
+                  {commentsLoading ? (
+                    <div className="py-4 text-center text-xs text-zinc-500">正在加载评论…</div>
+                  ) : (
+                    <AcfanCommentList comments={comments} />
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
         ) : null}
       </div>
 
