@@ -13,6 +13,8 @@ const APP_VERSION = "2.0.0";
 const USER_MARK = "xhp";
 const SENSITIVE_SECRET = "aB3!k9$zL2@mQ8#xV5^nY7*pW1(jH4&";
 const DEFAULT_BASE = "https://ach5wathf0f.fzce44pz.work";
+const BASE_STORAGE_KEY = "jm_acfan_verified_base_v1";
+const BASE_TTL = 30 * 60_000;
 const FALLBACK_IMAGE_HOST = "https://3h3ra8ruza22.xszc666.com";
 const DEVICE_STORAGE_KEY = "jm_acfan_device_id";
 const SID_STORAGE_KEY = "jm_acfan_sid";
@@ -59,6 +61,9 @@ let guestPromise: Promise<void> | null = null;
 let pendingTimeSync: Promise<void> | null = null;
 let pendingSignKey: Promise<string> | null = null;
 let sessionVersion = 0;
+// Token renewal is not an account switch. A concurrent GET may safely retry
+// against the renewed token, but must never cross a login/logout boundary.
+let identityVersion = 0;
 let loginAttempt = 0;
 
 function isTauriRuntime(): boolean {
@@ -399,18 +404,18 @@ function parseResponse(
   return normalizePayload(value, rootDomain, rootAuthCdn);
 }
 
-function normalizeBase(text: string): string {
+function normalizeBase(text: string): string | null {
   let raw = text.trim();
-  if (!raw) return DEFAULT_BASE;
+  if (!raw) return null;
   if (raw.startsWith("//")) raw = `https:${raw}`;
   if (!raw.includes("://")) raw = `https://${raw}`;
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" || url.port || url.username || url.password ||
-        !(url.hostname.endsWith(".work") || url.hostname.endsWith(".acfan.com") || url.hostname === "acfan.com")) return DEFAULT_BASE;
+        !(url.hostname.endsWith(".work") || url.hostname.endsWith(".acfan.com") || url.hostname === "acfan.com")) return null;
     return url.origin;
   } catch {
-    return DEFAULT_BASE;
+    return null;
   }
 }
 
@@ -489,12 +494,46 @@ async function requestHttp(
 }
 
 let discovery: Promise<string> | undefined;
+let cachedBaseRead = false;
 function discoverBase(): Promise<string> {
+  if (!cachedBaseRead) {
+    cachedBaseRead = true;
+    try {
+      const { origin, expires } = JSON.parse(readStored(BASE_STORAGE_KEY) || "{}");
+      const ttl = expires - Date.now();
+      if (typeof expires === "number" && ttl > 0 && ttl <= BASE_TTL &&
+          typeof origin === "string" && normalizeBase(origin) === origin) {
+        baseUrl = origin;
+        baseExpiresAt = expires;
+      }
+    } catch { /* Corrupt storage is not a network failure. */ }
+  }
+  if (baseUrl && Date.now() < baseExpiresAt) return Promise.resolve(baseUrl);
   return discovery ??= resolveBase().finally(() => { discovery = undefined; });
 }
 
+// Only a successful API response earns a persisted entry. Never extend its
+// original discovery deadline on reads, or a busy session could pin a dead host.
+function rememberBase(origin: string): void {
+  if (origin !== baseUrl || origin === DEFAULT_BASE || baseExpiresAt <= Date.now()) return;
+  const value = JSON.stringify({ origin, expires: baseExpiresAt });
+  if (readStored(BASE_STORAGE_KEY) !== value) writeStored(BASE_STORAGE_KEY, value);
+}
+
+function retireBase(failed: string): void {
+  // A late failure from the old host must not undo another request's failover.
+  if (baseUrl !== failed) return;
+  writeStored(BASE_STORAGE_KEY, "");
+  if (failed === DEFAULT_BASE) {
+    baseUrl = null;
+    baseExpiresAt = 0;
+  } else {
+    baseUrl = DEFAULT_BASE;
+    baseExpiresAt = Date.now() + 60_000;
+  }
+}
+
 async function resolveBase(): Promise<string> {
-  if (baseUrl && Date.now() < baseExpiresAt) return baseUrl;
   let discovered: string | null = null;
   try {
     const landing = await rawHttp("GET", "https://acfan.com", {
@@ -517,7 +556,7 @@ async function resolveBase(): Promise<string> {
     }
     if (landingUrl) {
       const work = new URL(landingUrl);
-      if (work.protocol === "https:" && !work.port && work.hostname.endsWith(".work")) {
+      if (work.protocol === "https:" && !work.port && !work.username && !work.password && work.hostname.endsWith(".work")) {
         const listUrl = `${work.protocol}//${work.host}/web/new/address/api/list`;
         const list = await rawHttp("GET", listUrl, {
           Accept: "application/json, text/plain;q=0.9, */*;q=0.8",
@@ -526,17 +565,17 @@ async function resolveBase(): Promise<string> {
         try {
           const json = JSON.parse(list.body);
           const domain = remarkDomain(json, "在线H5观看");
-          if (domain) discovered = normalizeBase(domain);
+          if (list.status === 200 && domain) discovered = normalizeBase(domain);
         } catch {
           // ignore
         }
       }
     }
   } catch {
-    // Use the last known working base below.
+    // Never extend the life of an expired third-party hostname.
   }
-  baseUrl = discovered || baseUrl || DEFAULT_BASE;
-  baseExpiresAt = Date.now() + (discovered ? 30 : 1) * 60 * 1000;
+  baseUrl = discovered || DEFAULT_BASE;
+  baseExpiresAt = Date.now() + (discovered ? BASE_TTL : 60_000);
   return baseUrl;
 }
 
@@ -603,6 +642,7 @@ type SendOptions = {
 async function send(path: string, options: SendOptions = {}): Promise<AcfanPayload> {
   const method = options.method ?? "GET";
   const needsAuth = options.auth !== false;
+  const identity = identityVersion;
   if (needsAuth && !accessToken) {
     await ensureGuestSession();
   }
@@ -631,22 +671,37 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
   );
   const attempt = options.attempt ?? 0;
   const canRetry = method === "GET" && !options.noRetry;
-  if (version !== sessionVersion && (needsAuth || options.travelerKey || options.includeGuest)) throw new AcfanError("会话已更新，请重试。");
+  function retryAfterRotation(): Promise<AcfanPayload> {
+    if (canRetry && needsAuth && identity === identityVersion) {
+      return send(path, { ...options, noRetry: true });
+    }
+    throw new AcfanError("会话已更新，请重试。");
+  }
+  if (identity !== identityVersion || (version !== sessionVersion && (needsAuth || options.travelerKey || options.includeGuest))) {
+    return retryAfterRotation();
+  }
   let response: AcfanHttpResponse;
   try {
     response = await rawHttp(method, url, headers, bodyText, options.timeoutMs);
-    if ([408, 502, 503, 504].includes(response.status)) throw new Error("transient");
+    if ([0, 408, 502, 503, 504].includes(response.status) ||
+        (method === "GET" && !response.headers["refresh-authorization"] &&
+          (response.status >= 300 && response.status < 400 || /^\s*</.test(response.body)))) {
+      throw new Error("transient");
+    }
   } catch {
-    // Rebuild the timestamp and signature, but never replay a write.
-    if (canRetry && attempt < 1 && version === sessionVersion) {
+    // Switch hosts for the next request, including after a failed POST. Only
+    // retry reads, once, with a fresh timestamp and the current credentials.
+    if (identity !== identityVersion) throw new AcfanError("账号已切换");
+    if (attempt === 0) retireBase(base);
+    if (canRetry && attempt < 1) {
       await new Promise(resolve => setTimeout(resolve, 250));
-      if (version !== sessionVersion) throw new AcfanError("账号已切换");
+      if (identity !== identityVersion) throw new AcfanError("账号已切换");
       return send(path, { ...options, attempt: attempt + 1 });
     }
     throw new AcfanError(method === "GET" ? "连接 AcFan 失败，请检查网络后重试。" : "连接中断，请先确认操作是否成功。");
   }
   if (version !== sessionVersion && needsAuth) {
-    throw new AcfanError("会话已更新，请重试。");
+    return retryAfterRotation();
   }
   const refreshHeader = response.headers["refresh-authorization"]?.trim();
   if (response.status === 301 && refreshHeader && headers.aut && needsAuth) {
@@ -667,14 +722,21 @@ async function send(path: string, options: SendOptions = {}): Promise<AcfanPaylo
       const code = Number(object?.code);
       throw new AcfanError(message, Number.isFinite(code) ? code : undefined);
     }
-    return parseResponse(root, options.travelerKey, timestamp);
+    const payload = parseResponse(root, options.travelerKey, timestamp);
+    rememberBase(base);
+    return payload;
   } catch (error) {
     // A resource-level denial must never silently replace a signed-in account
     // with a guest. Only an anonymous read may renew and retry once.
     if (error instanceof AcfanError && (error.code === 1001 || error.code === 1003) &&
-        needsAuth && !accountName && canRetry) {
-      setSession("", "");
-      return send(path, { ...options, noRetry: true });
+        !accountName && headers.aut && version === sessionVersion) {
+      if (needsAuth && canRetry) {
+        setSession("", "");
+        return send(path, { ...options, noRetry: true });
+      }
+      // A stale guest can poison every subsequent manual account login. Drop
+      // only that guest, without replaying the credential-bearing POST.
+      if (options.includeGuest) setSession("", "");
     }
     throw error;
   }
@@ -794,6 +856,7 @@ async function authenticate(accountInput: string, password: string, register: bo
   checkAttempt();
   const token = accessTokenIn(response.value);
   if (token) {
+    identityVersion += 1;
     pendingSignKey = null;
     setSession(token, account, response.value);
     return account;
@@ -806,6 +869,7 @@ async function authenticate(accountInput: string, password: string, register: bo
 export function acfanLogout(): void {
   initSessionIdentity();
   loginAttempt += 1;
+  identityVersion += 1;
   pendingSignKey = null;
   setSession("", "");
 }
@@ -862,7 +926,9 @@ export function buildAcfanPlaybackUrl(
 async function playbackUrl(path: string, authKey: string, domain: string | null | undefined, refresh: boolean): Promise<string> {
   initSessionIdentity();
   if (!accessToken) await ensureGuestSession();
-  const [, key, base] = await Promise.all([syncServerTime(refresh), ensureSignKey(refresh), discoverBase()]);
+  const [, key] = await Promise.all([syncServerTime(refresh), ensureSignKey(refresh)]);
+  // Clock or key lookup may have failed over. Sign against the working host.
+  const base = await discoverBase();
   const token = accessToken;
   if (!token || signKeyToken !== token || key !== signKey) throw new AcfanError("登录状态已变化，请重试");
   const ts = Math.floor((Date.now() + timeOffsetMs) / 1000);

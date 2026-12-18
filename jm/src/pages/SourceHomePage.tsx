@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import type { Session } from "../auth/session";
-import SourceSwitch from "../components/SourceSwitch";
 import { useSourceMode } from "../source";
 import HomePage from "./HomePage";
 import VideoHomePage from "./VideoHomePage";
@@ -21,8 +20,7 @@ export default function SourceHomePage(props: {
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <SourceSwitch />
+    <main aria-label={source === "acfan" ? "A站视频" : "JM 漫画"} className="min-w-0 pb-2">
       {source === "acfan" ? (
         <VideoHomePage />
       ) : (
@@ -32,6 +30,6 @@ export default function SourceHomePage(props: {
           onOpenComic={openComic}
         />
       )}
-    </div>
+    </main>
   );
 }

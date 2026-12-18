@@ -165,7 +165,7 @@ class MainActivity : TauriActivity() {
 
   inner class ShellBridge {
     @JavascriptInterface
-    fun openVideo(id: Int, url: String) {
+    fun openVideo(id: Int, url: String, proxy: String, title: String) {
       runOnUiThread {
         if (isFinishing || isDestroyed) return@runOnUiThread
         playback?.release()
@@ -179,11 +179,12 @@ class MainActivity : TauriActivity() {
             }
           }
           playback = session
-          session.start(url)
-        } catch (_: Exception) {
+          session.start(url, proxy, title)
+        } catch (e: Exception) {
           playback?.release()
           playback = null
-          notifyJs("window.__jmVideoError?.($id, '原生播放器初始化失败')")
+          val reason = if (proxy.isNotEmpty() && e is IllegalArgumentException) "请检查代理协议、地址和端口" else "原生播放器初始化失败"
+          notifyJs("window.__jmVideoError?.($id, '$reason')")
         }
       }
     }

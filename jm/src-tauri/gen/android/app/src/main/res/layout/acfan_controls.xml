@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <View android:id="@id/exo_controls_background" android:background="#20071021"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="40dp"
+        android:layout_margin="10dp" android:gravity="center_vertical"
+        android:background="@drawable/acfan_glass" android:paddingStart="14dp" android:paddingEnd="4dp">
+        <TextView android:id="@+id/video_title" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end"
+            android:textColor="#FFFFFF" android:textSize="13sp" />
+        <TextView android:id="@+id/video_speed" android:layout_width="54dp" android:layout_height="match_parent"
+            android:gravity="center" android:textColor="#FFFFFF" android:textSize="14sp" android:text="1×"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="切换播放速度" />
+        <ImageButton android:id="@id/exo_settings" style="@style/ExoStyledControls.Button.Bottom.Settings" />
+    </LinearLayout>
+    <FrameLayout android:id="@id/exo_center_controls" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:layout_gravity="center">
+        <ImageButton android:id="@id/exo_play_pause" style="@style/ExoStyledControls.Button.Center.PlayPause"
+            android:layout_width="50dp" android:layout_height="50dp" android:padding="8dp"
+            android:background="@drawable/acfan_glass" android:scaleType="fitCenter" />
+    </FrameLayout>
+    <LinearLayout android:id="@id/exo_bottom_bar" android:layout_width="match_parent"
+        android:layout_height="46dp" android:layout_margin="10dp" android:layout_gravity="bottom"
+        android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="4dp"
+        android:background="@drawable/acfan_glass">
+        <TextView android:id="@id/exo_position" style="@style/ExoStyledControls.TimeText.Position" android:textSize="11sp" />
+        <View android:id="@id/exo_progress_placeholder" android:layout_width="0dp"
+            android:layout_height="36dp" android:layout_weight="1" />
+        <TextView android:id="@id/exo_duration" style="@style/ExoStyledControls.TimeText.Duration" android:textSize="11sp" />
+        <ImageButton android:id="@id/exo_repeat_toggle" style="@style/ExoStyledControls.Button.Bottom.RepeatToggle" />
+        <ImageButton android:id="@id/exo_fullscreen" style="@style/ExoStyledControls.Button.Bottom.FullScreen" />
+    </LinearLayout>
+</merge>

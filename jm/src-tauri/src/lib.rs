@@ -3162,6 +3162,62 @@ fn acfan_allowed_host(url: &str) -> Result<(), String> {
     }
 }
 
+// Pool per transport, never per account: authorization belongs to each request.
+fn acfan_client(images: bool) -> Result<reqwest::Client, String> {
+    type Cached = OnceLock<Mutex<Option<(Option<String>, reqwest::Client)>>>;
+    static API: Cached = OnceLock::new();
+    static IMAGES: Cached = OnceLock::new();
+    let pool = if images { &IMAGES } else { &API };
+    let proxy = current_socks_proxy().filter(|p| !p.trim().is_empty());
+    let mut cache = pool.get_or_init(|| Mutex::new(None)).lock().map_err(|_| "网络配置繁忙")?;
+    if let Some((key, client)) = cache.as_ref() {
+        if key == &proxy {
+            return Ok(client.clone());
+        }
+    }
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(12))
+        .pool_idle_timeout(Duration::from_secs(45))
+        .pool_max_idle_per_host(6);
+    if !images {
+        // Discovery and token rotation use the original 302 and 301 headers.
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    if let Some(p) = &proxy {
+        builder = builder.proxy(reqwest::Proxy::all(p).map_err(|_| "代理地址无效")?);
+    }
+    let client = builder.build().map_err(|_| "网络客户端初始化失败")?;
+    *cache = Some((proxy, client.clone()));
+    Ok(client)
+}
+
+#[tauri::command]
+async fn acfan_proxy_test(proxy: Option<String>) -> Result<String, String> {
+    let mut builder = reqwest::Client::builder().no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(9));
+    let mode = if let Some(p) = proxy.filter(|p| !p.trim().is_empty()) {
+        let parsed = url::Url::parse(p.trim()).map_err(|_| "代理地址无效")?;
+        if !matches!(parsed.scheme(), "socks5" | "socks5h" | "http")
+            || parsed.host().is_none() || !parsed.username().is_empty() || parsed.password().is_some()
+            || parsed.port_or_known_default().unwrap_or(0) == 0 {
+            return Err("请使用不含账号密码的 HTTP 或 SOCKS5 代理".into());
+        }
+        builder = builder.proxy(reqwest::Proxy::all(p.trim()).map_err(|_| "代理地址无效")?);
+        "代理"
+    } else { "直连" };
+    let client = builder.build().map_err(|_| "无法创建测试连接")?;
+    let start = std::time::Instant::now();
+    let response = client.get("https://acfan.com/").header("User-Agent", "Mozilla/5.0")
+        .send().await.map_err(|e| if e.is_timeout() { "入口连接超时" } else { "无法连接 A站入口，请检查代理或网络" })?;
+    let status = response.status();
+    if !status.is_success() && !status.is_redirection() {
+        return Err(format!("A站入口 HTTP {}", status.as_u16()));
+    }
+    Ok(format!("A站入口{}可达 · {} ms", mode, start.elapsed().as_millis()))
+}
+
 #[tauri::command]
 async fn acfan_http(
     method: String,
@@ -3170,19 +3226,11 @@ async fn acfan_http(
     body: Option<String>,
 ) -> Result<AcfanHttpResponse, String> {
     acfan_allowed_host(&url)?;
-    // Discovery needs the original Location. Auth refresh uses 301 as an
-    // application response; never forward signed headers or replay a POST.
-    let mut builder = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(if method.eq_ignore_ascii_case("POST") { 25 } else { 12 }));
-    if let Some(proxy) = current_socks_proxy().filter(|p| !p.trim().is_empty()) {
-        builder = builder.proxy(reqwest::Proxy::all(&proxy).map_err(|_| "代理地址无效")?);
-    }
-    let client = builder.build().map_err(|_| "网络客户端初始化失败")?;
+    let client = acfan_client(false)?;
     let method = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
         .map_err(|e| format!("acfan: invalid method: {e}"))?;
-    let mut req = client.request(method, &url);
+    let timeout = if method == reqwest::Method::POST { 25 } else { 12 };
+    let mut req = client.request(method, &url).timeout(Duration::from_secs(timeout));
     if let Some(headers) = headers {
         for (key, value) in headers {
             let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
@@ -3557,11 +3605,11 @@ async fn acfan_image_cache(url: String, app: tauri::AppHandle) -> Result<String,
         .map(|s| sanitize_path_component(s.split('_').next().unwrap_or(s)))
         .filter(|s| !s.is_empty() && s.len() <= 8)
         .unwrap_or_else(|| "jpg".to_string());
-    let out_path = image_dir.join(format!("{}.{}", md5_hex(&url), ext));
+    let out_path = image_dir.join(format!("{}.{}", md5_hex(&format!("v2:{url}")), ext));
     if out_path.exists() {
         return Ok(out_path.to_string_lossy().to_string());
     }
-    let client = http_client()?;
+    let client = acfan_client(true)?;
     let resp = client
         .get(&url)
         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
@@ -3577,14 +3625,14 @@ async fn acfan_image_cache(url: String, app: tauri::AppHandle) -> Result<String,
         .await
         .map_err(|e| format!("acfan image read failed: {e}"))?
         .to_vec();
-    let mut data = original.clone();
+    let mut data = original;
     if !looks_like_image(&data) {
         const KEY: &[u8] = b"2020-zq3-888";
         for (i, byte) in data.iter_mut().take(100).enumerate() {
             *byte ^= KEY[i % KEY.len()];
         }
         if !looks_like_image(&data) {
-            data = original;
+            return Err("图片响应格式无效".into());
         }
     }
     std::fs::write(&out_path, &data).map_err(|e| format!("acfan image write failed: {e}"))?;
@@ -5316,6 +5364,7 @@ pub fn run() {
             api_category_search,
             api_cover_cache,
             acfan_http,
+            acfan_proxy_test,
             acfan_image_cache,
             acfan_download_video,
             acfan_download_remove,

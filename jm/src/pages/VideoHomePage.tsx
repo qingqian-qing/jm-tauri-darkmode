@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Heart, LogOut, MessageCircle, Play, RefreshCw, Search, UserRound } from "lucide-react";
+import { ChevronRight, Flame, Heart, LogOut, MessageCircle, Play, RefreshCw, Search, UserRound, X } from "lucide-react";
 
 import EmptyState from "../components/EmptyState";
 import Loading from "../components/Loading";
+import { HomeToolbar, homeSearchClass, homeTabClass } from "../components/SourceSwitch";
 import AcfanImage from "../acfan/AcfanImage";
 import AcfanLoginDialog from "../acfan/AcfanLoginDialog";
 import { acfanLogout, acfanMe, acfanRequest } from "../acfan/client";
@@ -44,12 +45,12 @@ function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => vo
     <button
       type="button"
       onClick={() => props.onOpen(video)}
-      className="group flex h-full w-full flex-col overflow-hidden rounded-xl bg-accent/5 text-left shadow-sm"
+      className="group flex h-full min-w-0 w-full flex-col overflow-hidden rounded-[14px] border border-hairline bg-surface/80 text-left transition-colors active:bg-accent/10"
     >
       <div className="relative aspect-video w-full flex-none overflow-hidden bg-zinc-200">
         <AcfanImage
           src={video.banner || video.cover}
-          alt={video.title}
+          alt=""
           className="h-full w-full object-cover transition-transform duration-300 group-active:scale-[0.98]"
         />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/70 to-transparent" />
@@ -60,7 +61,7 @@ function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => vo
           </span>
         ) : null}
         {video.episodeLabel ? (
-          <span className="absolute bottom-1.5 right-1.5 max-w-[70%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
+          <span className="absolute bottom-1.5 right-1.5 max-w-[55%] truncate rounded-[6px] bg-black/65 px-1.5 py-0.5 text-[10px] text-white">
             {video.episodeLabel}
           </span>
         ) : null}
@@ -70,13 +71,13 @@ function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => vo
           </span>
         ) : null}
       </div>
-      <div className="mt-1.5 line-clamp-2 break-words px-2 text-[12.5px] font-medium leading-[17px] text-zinc-900">
+      <div className="mt-2 line-clamp-2 w-full break-words px-2 text-[13px] font-semibold leading-[18px] text-zinc-900">
         {video.title}
       </div>
-      <div className="mt-0.5 w-full truncate px-2 text-[10.5px] text-zinc-600">
+      <div className="mt-1 w-full truncate px-2 text-[11px] text-zinc-600">
         {video.tags.slice(0, 2).join(" · ")}
       </div>
-      <div className="mt-auto flex w-full justify-between px-2 py-1.5 text-[10px] text-zinc-600">
+      <div className="mt-auto flex w-full justify-between px-2 py-2 text-[11px] tabular-nums text-zinc-600">
         <span className="inline-flex items-center gap-1">
           <Heart size={11} />
           {compactNumber(video.likeCount) || 0}
@@ -104,9 +105,10 @@ function VideoShelf({ section, onOpen }: { section: AcfanSection; onOpen: (item:
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
-            className="ml-auto flex-none px-2 py-1 text-xs font-medium text-accent"
+            className="ml-auto inline-flex h-9 flex-none items-center gap-0.5 pl-2 text-xs font-medium text-accent"
           >
             {expanded ? "收起" : "更多"}
+            <ChevronRight size={15} className={expanded ? "-rotate-90" : ""} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -114,7 +116,7 @@ function VideoShelf({ section, onOpen }: { section: AcfanSection; onOpen: (item:
         className={
           expanded
             ? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-            : "flex snap-x gap-2 overflow-x-auto pb-1"
+            : "flex snap-x gap-2.5 overflow-x-auto pb-1"
         }
       >
         {section.items.map((video) => (
@@ -290,8 +292,9 @@ export default function VideoHomePage() {
   };
 
   const selectCategory = async (id: string) => {
-    if (id === categoryId || loadingCategory) return;
+    if (id === categoryId && !error) return;
     const seq = ++channelSeq.current;
+    setLoadingMore(false);
     setCategoryId(id);
     setLoadingCategory(true);
     setError("");
@@ -321,6 +324,7 @@ export default function VideoHomePage() {
     if (loadingMore || !categoryId) return;
     const seq = channelSeq.current;
     const nextPage = catalogPage + 1;
+    setError("");
     setLoadingMore(true);
     try {
       const payload = await acfanRequest("video/getByClassify", {
@@ -332,7 +336,7 @@ export default function VideoHomePage() {
         { domain: payload.domain, authImageCdn: payload.authImageCdn },
         channel === "anime" ? "anime" : "video",
       );
-      setCatalog((previous) => [...previous, ...items]);
+      setCatalog((previous) => [...new Map([...previous, ...items].map((item) => [item.id, item])).values()]);
       setCatalogPage(nextPage);
       setCatalogHasMore(items.length >= 20);
     } catch (e) {
@@ -390,23 +394,12 @@ export default function VideoHomePage() {
   };
 
   const searching = Boolean(searchQuery.trim());
-  const featured = sections.flatMap((section) => section.items.slice(0, 1)).slice(0, 5);
+  const featured = [...new Map(sections.flatMap((section) => section.items.slice(0, 1)).map((video) => [video.id, video])).values()].slice(0, 5);
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={account.loggedIn ? onLogout : () => setLoginOpen(true)}
-            title={account.loggedIn ? `退出 ${account.account}` : "登录 A站"}
-            className="flex h-11 flex-none flex-col items-center justify-center gap-0.5 text-[10px] text-accent"
-          >
-            {account.loggedIn ? <LogOut size={18} /> : <UserRound size={18} />}
-            {account.loggedIn ? "退出" : "登录"}
-          </button>
-          <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full bg-accent/10 px-1 focus-within:ring-1 focus-within:ring-accent">
-            <Search className="ml-2 h-4 w-4 flex-none text-zinc-600" />
+    <div className="space-y-3">
+        <HomeToolbar>
+          <div className={`${homeSearchClass} !gap-0`} role="search">
             <input
               value={queryInput}
               onChange={(event) => setQueryInput(event.target.value)}
@@ -415,31 +408,42 @@ export default function VideoHomePage() {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) submitSearch();
               }}
               aria-label="A站站内搜索"
-              placeholder="搜索 A站视频、动漫或标签"
-              className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-zinc-400"
+              placeholder="搜索 A站视频"
+              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-zinc-900 outline-none placeholder:text-zinc-500"
             />
             {queryInput ? (
               <button
                 type="button"
                 onClick={clearSearch}
-                className="rounded-pill px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-50"
+                aria-label="清空"
+                className="grid h-10 w-8 flex-none place-items-center rounded-pill text-zinc-500 hover:bg-zinc-50"
               >
-                清空
+                <X size={16} />
               </button>
             ) : null}
             <button
               type="button"
               onClick={submitSearch}
-              className="h-11 flex-none px-2.5 text-xs font-semibold text-accent"
+              aria-label="搜索 A站"
+              className="grid h-11 w-10 flex-none place-items-center rounded-full text-accent hover:bg-accent/10"
             >
-              搜索
+              <Search size={18} />
             </button>
           </div>
-        </div>
+          <button
+            type="button"
+            onClick={account.loggedIn ? onLogout : () => setLoginOpen(true)}
+            title={account.loggedIn ? `退出 ${account.account}` : "登录 A站"}
+            className="flex h-11 w-11 flex-none flex-col items-center justify-center gap-0.5 rounded-full text-[10px] text-accent hover:bg-accent/10"
+          >
+            {account.loggedIn ? <LogOut size={17} /> : <UserRound size={17} />}
+            {account.loggedIn ? "退出" : "登录"}
+          </button>
+        </HomeToolbar>
 
         {hotWords.length > 0 && !searching ? (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="flex-none text-[11px] text-zinc-400">热搜</span>
+          <div className="flex items-center gap-2 overflow-x-auto">
+            <span className="inline-flex flex-none items-center gap-1 text-xs font-semibold text-accent"><Flame size={14} />热搜</span>
             {hotWords.map((word) => (
               <button
                 key={word}
@@ -448,23 +452,22 @@ export default function VideoHomePage() {
                   setQueryInput(word);
                   setSearchQuery(word);
                 }}
-                className="flex-none rounded-pill border border-zinc-200 bg-white px-2.5 py-1 text-[11px] text-zinc-600 hover:border-zinc-300 hover:text-zinc-900"
+                className="h-8 flex-none rounded-pill border border-hairline bg-surface/75 px-3 text-xs text-zinc-700 hover:bg-accent/10"
               >
                 {word}
               </button>
             ))}
           </div>
         ) : null}
-      </div>
 
       {searching ? (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <div className="text-sm font-medium text-zinc-800">“{searchQuery}” 的搜索结果</div>
+            <div className="min-w-0 truncate text-sm font-medium text-zinc-800">“{searchQuery}” 的搜索结果</div>
             <button
               type="button"
               onClick={clearSearch}
-              className="text-xs text-zinc-500 hover:text-zinc-900"
+              className="h-9 flex-none pl-3 text-xs text-accent"
             >
               返回频道
             </button>
@@ -472,7 +475,7 @@ export default function VideoHomePage() {
           {searchError ? (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700">
               {searchError}{" "}
-              <button type="button" className="underline" onClick={submitSearch}>
+              <button type="button" className="underline" onClick={() => searchItems.length ? void loadMoreSearch() : setSearchRetry((key) => key + 1)}>
                 重试
               </button>
             </div>
@@ -505,16 +508,14 @@ export default function VideoHomePage() {
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-2 overflow-x-auto border-b border-hairline" role="group" aria-label="视频频道">
             {CHANNELS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setChannel(item.id)}
-                className={[
-                  "flex-none rounded-pill px-3 py-2 text-sm font-medium transition-colors",
-                  channel === item.id ? "bg-accent text-accent-fg" : "text-zinc-600 hover:text-zinc-900",
-                ].join(" ")}
+                aria-pressed={channel === item.id}
+                className={homeTabClass}
               >
                 {item.label}
               </button>
@@ -522,10 +523,11 @@ export default function VideoHomePage() {
             <button
               type="button"
               onClick={() => setRefreshKey((key) => key + 1)}
-              className="ml-auto inline-flex flex-none items-center gap-1 rounded-pill px-2.5 py-1.5 text-xs text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
+              className="ml-auto inline-flex h-10 flex-none items-center gap-1 rounded-pill px-2 text-xs text-zinc-600 hover:text-zinc-900"
+              disabled={loading}
               title="刷新"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               刷新
             </button>
           </div>
@@ -536,7 +538,11 @@ export default function VideoHomePage() {
               <button
                 type="button"
                 className="flex-none underline"
-                onClick={() => setRefreshKey((key) => key + 1)}
+                onClick={() => {
+                  if (catalog.length) void loadMoreCatalog();
+                  else if (categoryId) void selectCategory(categoryId);
+                  else setRefreshKey((key) => key + 1);
+                }}
               >
                 重试
               </button>
@@ -545,12 +551,12 @@ export default function VideoHomePage() {
 
           {loading ? (
             <Loading className="min-h-[30vh]" label="正在加载视频" />
-          ) : error && !sections.length && !catalog.length ? null : channel === "featured" ||
+          ) : error && !sections.length && !categories.length ? null : channel === "featured" ||
             channel === "restricted" ? (
             sections.length === 0 ? (
               <EmptyState title="暂无内容" description="稍后刷新再试试。" />
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 {featured.length > 0 && (
                   <div
                     className="flex snap-x snap-mandatory gap-3 overflow-x-auto"
@@ -561,7 +567,7 @@ export default function VideoHomePage() {
                         type="button"
                         key={`${index}-${video.id}`}
                         onClick={() => openVideo(video)}
-                        className="relative aspect-video max-h-80 w-full flex-none snap-center overflow-hidden rounded-xl bg-zinc-200 text-left sm:w-[75%]"
+                        className="relative aspect-video max-h-80 w-full flex-none snap-center overflow-hidden rounded-[20px] bg-zinc-200 text-left sm:w-[82%]"
                       >
                         <AcfanImage
                           src={video.banner || video.cover}
@@ -569,13 +575,10 @@ export default function VideoHomePage() {
                           thumb={false}
                           className="h-full w-full object-cover"
                         />
-                        <div className="absolute inset-x-0 bottom-0 flex items-end gap-3 bg-gradient-to-t from-black/85 to-transparent px-3 pb-3 pt-12 text-white">
-                          <span className="line-clamp-2 flex-1 text-sm font-semibold">
-                            {video.title}
-                          </span>
-                          <span className="rounded-full bg-black/40 px-2 py-1 text-[11px] tabular-nums">
-                            {index + 1} / {featured.length}
-                          </span>
+                        <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-gradient-to-t from-black/90 to-transparent px-4 pb-4 pt-12 text-white">
+                          <span className="grid h-9 w-9 flex-none place-items-center rounded-full border border-white/40 bg-black/30"><Play size={17} fill="currentColor" /></span>
+                          <span className="line-clamp-2 min-w-0 flex-1 break-words text-[15px] font-semibold leading-5">{video.title}</span>
+                          <span className="text-xs tabular-nums text-white/90">{index + 1} / {featured.length}</span>
                         </div>
                       </button>
                     ))}
@@ -594,10 +597,10 @@ export default function VideoHomePage() {
                     <button
                       key={category.id}
                       type="button"
-                      disabled={loadingCategory}
+                      aria-pressed={categoryId === category.id}
                       onClick={() => void selectCategory(category.id)}
                       className={[
-                        "flex-none rounded-pill px-3 py-1 text-[11px] transition-colors disabled:opacity-60",
+                        "h-9 flex-none rounded-pill px-3 text-xs transition-colors",
                         categoryId === category.id
                           ? "bg-accent/10 font-medium text-accent"
                           : "text-zinc-600 hover:text-zinc-900",
@@ -610,7 +613,7 @@ export default function VideoHomePage() {
               ) : null}
               {loadingCategory ? (
                 <Loading className="min-h-[30vh]" label="正在切换分类" />
-              ) : catalog.length === 0 ? (
+              ) : !catalog.length && error ? null : catalog.length === 0 ? (
                 <EmptyState title="暂无内容" description="这个分类下暂时没有视频。" />
               ) : (
                 <>

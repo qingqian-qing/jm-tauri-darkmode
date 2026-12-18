@@ -1,129 +1,60 @@
-import { type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { Home, MessagesSquare, Search, Settings } from "lucide-react";
+import { NavLink } from "react-router-dom";
+import { Home, MessagesSquare, Search, Settings, UserRound } from "lucide-react";
 
-function Section(props: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 text-sm font-medium text-zinc-900">{props.title}</div>
-      {props.children}
-    </div>
-  );
-}
-
-function MobileBottomNav() {
-  const { pathname } = useLocation();
-
-  const renderBottomLink = (
-    to: string,
-    label: string,
-    Icon: typeof Home,
-    active: boolean,
-  ) => (
-    <NavLink
-      key={to}
-      to={to}
-      title={label}
-      aria-current={active ? "page" : undefined}
-      className={[
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[20px] px-1 py-2 transition-colors",
-        active ? "text-zinc-900" : "text-zinc-500 hover:text-zinc-800",
-      ].join(" ")}
-    >
-      <span
-        className={`h-[3px] w-4 rounded-full ${active ? "bg-accent" : ""}`}
-        aria-hidden="true"
-      />
-      <Icon className="h-5 w-5" aria-hidden="true" />
-      <span className={`truncate text-[10px] ${active ? "font-medium" : ""}`}>{label}</span>
-    </NavLink>
-  );
-
-  return (
-    <div className="mobile-bottom-nav fixed left-0 right-0 z-30 px-4">
-      <div className="glass glass-nav relative mx-auto flex w-full max-w-[900px] items-stretch rounded-[24px] p-1">
-        {renderBottomLink("/home/home", "首页", Home, pathname === "/home/home")}
-        {renderBottomLink(
-          "/home/community",
-          "社区",
-          MessagesSquare,
-          pathname.startsWith("/home/community"),
-        )}
-        {renderBottomLink(
-          "/home/search",
-          "搜索",
-          Search,
-          pathname.startsWith("/home/search"),
-        )}
-        {renderBottomLink(
-          "/home/settings",
-          "设置",
-          Settings,
-          pathname.startsWith("/home/settings"),
-        )}
-      </div>
-    </div>
-  );
-}
+const destinations = [
+  { path: "home", label: "首页", Icon: Home },
+  { path: "community", label: "社区", Icon: MessagesSquare },
+  { path: "search", label: "搜索", Icon: Search },
+  { path: "settings", label: "设置", Icon: Settings },
+];
 
 export default function SideNav(props: {
   variant?: "sidebar" | "bottom";
   user?: { username: string; uid: unknown; level?: number; levelName?: string };
 }) {
-  const variant = props.variant ?? "sidebar";
-  const iconClass = "h-4 w-4";
-
-  if (variant === "bottom") {
-    return <MobileBottomNav />;
-  }
-
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    [
-      "flex h-10 items-center rounded-md border px-3 text-left",
-      isActive ? "nav-active" : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
-    ].join(" ");
-
+  const bottom = props.variant === "bottom";
+  const { user } = props;
   return (
-    <div className="flex flex-col gap-3">
-      <Section title="导航">
-        <div className="flex flex-col gap-2 text-sm">
-          <NavLink to="/home/home" end className={navLinkClass}>
-            <span className="flex items-center gap-2 leading-none">
-              <Home className={iconClass} />
-              首页
-            </span>
+    <div className={bottom ? "mobile-bottom-nav fixed z-30 px-3" : "space-y-3"}>
+      <nav
+        aria-label="主导航"
+        className={bottom
+          ? "glass glass-nav mx-auto flex max-w-lg rounded-[28px] px-1 py-1.5"
+          : "space-y-1 rounded-[20px] border border-hairline bg-surface/80 p-2"}
+      >
+        {destinations.map(({ path, label, Icon }) => (
+          <NavLink
+            key={path}
+            to={`/home/${path}`}
+            end={path === "home"}
+            title={path === "search" ? "JM 漫画搜索" : label}
+            className={({ isActive }) => [
+              "flex min-w-0 items-center transition-colors",
+              bottom ? "flex-1 flex-col gap-0.5 rounded-pill py-0.5 text-[11px]" : "h-11 gap-2 rounded-[14px] px-3 text-sm",
+              isActive ? `font-semibold text-accent ${bottom ? "" : "bg-accent/10"}` : "text-zinc-600 hover:text-zinc-900",
+            ].join(" ")}
+          >
+            {({ isActive }) => (
+              <>
+                <span className={bottom ? `grid h-8 w-14 place-items-center rounded-pill transition-colors ${isActive ? "bg-accent/15" : ""}` : ""}>
+                  <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.8} aria-hidden="true" />
+                </span>
+                {path === "community" && !bottom ? "A站社区" : label}
+              </>
+            )}
           </NavLink>
-          <NavLink to="/home/community" className={navLinkClass}>
-            <span className="flex items-center gap-2 leading-none">
-              <MessagesSquare className={iconClass} />
-              A站社区
-            </span>
-          </NavLink>
-          <NavLink to="/home/search" className={navLinkClass}>
-            <span className="flex items-center gap-2 leading-none">
-              <Search className={iconClass} />
-              搜索
-            </span>
-          </NavLink>
-          <NavLink to="/home/settings" className={navLinkClass}>
-            <span className="flex items-center gap-2 leading-none">
-              <Settings className={iconClass} />
-              设置
-            </span>
-          </NavLink>
-        </div>
-      </Section>
-
-      {props.user ? (
-        <Section title="登录信息">
-          <div className="space-y-1 text-sm text-zinc-700">
-            <div>{props.user.username}</div>
-            <div>UID：{String(props.user.uid)}</div>
-            {props.user.level != null ? <div>等级：LV{props.user.level}</div> : null}
-            {props.user.levelName ? <div>称号：{props.user.levelName}</div> : null}
+        ))}
+      </nav>
+      {!bottom && user && (
+        <section aria-label="登录信息" className="flex items-start gap-3 rounded-[20px] border border-hairline bg-surface/80 p-4">
+          <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-accent/10 text-accent"><UserRound size={18} /></span>
+          <div className="min-w-0 space-y-1 text-xs text-zinc-600">
+            <div className="truncate text-sm font-semibold text-zinc-900">{user.username}</div>
+            <div className="truncate">UID：{String(user.uid)}</div>
+            <div className="break-words">{user.level != null && `LV${user.level} `}{user.levelName}</div>
           </div>
-        </Section>
-      ) : null}
+        </section>
+      )}
     </div>
   );
 }

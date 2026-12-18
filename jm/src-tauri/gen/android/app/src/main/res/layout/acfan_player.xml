@@ -6,5 +6,6 @@
     app:resize_mode="fit" app:show_buffering="when_playing"
     app:show_timeout="3000" app:repeat_toggle_modes="one"
     app:show_next_button="false" app:show_previous_button="false"
-    app:show_shuffle_button="false" app:played_color="#FFFF86A7"
-    app:scrubber_color="#FFFF86A7" />
+    app:controller_layout_id="@layout/acfan_controls"
+    app:animation_enabled="false" app:show_shuffle_button="false"
+    app:played_color="#FF97BDFF" app:scrubber_color="#FFFFFFFF" />

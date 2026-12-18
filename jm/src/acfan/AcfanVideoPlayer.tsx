@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 import { registerBackHandler, setImmersive, setKeepScreenOn, setLandscape, shellBridge } from "../platform/shell";
-import WalkingCat from "./WalkingCat";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type QualityOption = { index: number; label: string };
 
@@ -57,7 +57,11 @@ export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
 function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState("");
-  const { src, loading, error } = props;
+  const { src, loading, error, title, mediaKey } = props;
+  const retried = useRef(false);
+  const retry = useRef(props.onRetry);
+  retry.current = props.onRetry;
+  useEffect(() => { retried.current = false; }, [mediaKey]);
   useEffect(() => {
     setFailure("");
     const node = frame.current;
@@ -68,7 +72,13 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
     let raf = 0;
     let stopped = false;
     const report = (session: number, message: string) => {
-      if (!stopped && session === id) setFailure(message);
+      if (stopped || session !== id) return;
+      if (!retried.current && retry.current && /授权失效|首帧加载超时|HTTP 50[234]|NETWORK_CONNECTION/.test(message)) {
+        retried.current = true;
+        retry.current();
+        return;
+      }
+      setFailure(message);
     };
     win.__jmVideoError = report;
     const position = () => {
@@ -88,13 +98,18 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     document.addEventListener("visibilitychange", schedule);
-    try {
-      shell.openVideo?.(id, src);
-      position();
-    } catch {
-      shell.closeVideo?.(id);
-      setFailure("无法启动原生播放器");
-    }
+    void (async () => {
+      try {
+        const cfg = isTauri() ? await invoke<{ socksProxy?: string }>("api_config_get") : null;
+        if (stopped) return;
+        shell.openVideo?.(id, src, cfg?.socksProxy || "", title || "");
+        position();
+      } catch {
+        if (stopped) return;
+        shell.closeVideo?.(id);
+        setFailure("启动失败，请检查网络代理设置");
+      }
+    })();
     return () => {
       stopped = true;
       if (win.__jmVideoError === report) delete win.__jmVideoError;
@@ -106,7 +121,7 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
       document.removeEventListener("visibilitychange", schedule);
       shell.closeVideo?.(id);
     };
-  }, [src, loading, error]);
+  }, [src, loading, error, title]);
 
   return (
     <div ref={frame} className="grid aspect-video w-full place-items-center bg-black px-4 text-center text-xs text-white">
@@ -115,10 +130,10 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
           <p className="break-words">{error || failure}</p>
           <div className="mt-3 flex justify-center gap-3">
             {props.onRetry && <button className="rounded-full bg-white/20 px-4 py-2" onClick={props.onRetry}>重新获取地址</button>}
-            {failure && src && <button className="rounded-full bg-white/20 px-4 py-2" onClick={props.useWeb}>切换网页播放</button>}
+            {failure && src && <button className="rounded-full bg-white/20 px-4 py-2" onClick={props.useWeb}>网页播放（不走应用代理）</button>}
           </div>
         </div>
-      ) : <div><WalkingCat className="mx-auto h-20 w-20" />{loading ? "正在获取播放地址…" : "正在启动播放器…"}</div>}
+      ) : <div role="status" className="flex items-center gap-2 text-white/80"><LoaderCircle className="size-4 animate-spin" />{loading ? "获取播放地址" : "准备播放"}</div>}
     </div>
   );
 }
@@ -749,7 +764,7 @@ function WebPlayer(props: AcfanVideoPlayerProps) {
       {buffering && !props.loading && !error ? (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="flex flex-col items-center gap-1">
-            <WalkingCat className="h-24 w-24" />
+            <LoaderCircle className="size-5 animate-spin text-white" />
             <span className="text-[11px] text-white/75">正在缓冲…</span>
           </div>
         </div>
@@ -894,7 +909,7 @@ function WebPlayer(props: AcfanVideoPlayerProps) {
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 px-4 text-center text-white">
           {props.loading ? (
             <>
-              <WalkingCat className="h-24 w-24" />
+              <LoaderCircle className="size-5 animate-spin text-white" />
               <span className="text-xs">正在获取播放地址…</span>
             </>
           ) : (

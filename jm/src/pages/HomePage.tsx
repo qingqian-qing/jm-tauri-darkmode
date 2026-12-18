@@ -9,7 +9,7 @@ import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
 import Loading from "../components/Loading";
-import PageHeader from "../components/PageHeader";
+import { HomeToolbar, homeSearchClass, homeTabClass } from "../components/SourceSwitch";
 import { getImgBase } from "../config/endpoints";
 import { type ViewMode, usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { readJsonStorage, readStorage, removeStorage, writeJsonStorage, writeStorage } from "../utils/storage";
@@ -275,70 +275,79 @@ export default function HomePage(props: {
         : String(latestError)
       : "";
 
-  // No `min-h-[calc(100vh-8rem)]` on the root below: on a phone it stacked on
-  // top of the bottom-bar space the layout already reserves and made every short
-  // list "scroll" by a status bar's worth. Desktop cancelled it via
-  // `md:min-h-0` before, so nothing changes above the md breakpoint.
-  return (
-    <div className="flex flex-col gap-6 pb-2 pt-1">
-      <PageHeader
-        eyebrow="JM · 最近更新"
-        title="发现"
-        action={
-          <Link
-            to="/home/search"
-            aria-label="搜索"
-            className="hidden h-9 w-9 flex-none items-center justify-center rounded-pill border border-zinc-300 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900 sm:inline-flex md:hidden"
-          >
-            <Search className="h-4 w-4" aria-hidden="true" />
-          </Link>
+  const picks = useMemo(() => {
+    const cards = new Map<string, HomeComicCard>();
+    for (const block of promote ?? []) {
+      for (const item of extractList(block).filter(isRecord)) {
+        const card = normalizeLatestItem(item, cards.size);
+        if (card.aid && !cards.has(card.aid)) {
+          cards.set(card.aid, card);
+          break;
         }
-      />
+      }
+      // CoverImage requests its native cache eagerly, even outside a scroll lane.
+      if (cards.size === 8) break;
+    }
+    return [...cards.values()];
+  }, [promote]);
 
-      <div className="flex flex-wrap gap-2">
+  return (
+    <div className="space-y-3">
+      <HomeToolbar>
+        <Link to="/home/search" aria-label="搜索 JM 漫画" className={`${homeSearchClass} pr-3`}>
+          <Search className="h-4 w-4 flex-none" aria-hidden="true" />
+          <span className="truncate">搜索漫画、作者或车号</span>
+        </Link>
+        <button type="button" aria-label="刷新最新更新" title="刷新最新更新"
+          onClick={() => void refreshLatest()} disabled={latestValidating}
+          className="grid h-11 w-11 flex-none place-items-center rounded-full text-zinc-700 hover:bg-accent/10 disabled:opacity-60">
+          <RefreshCw className={`h-[18px] w-[18px] ${latestValidating ? "animate-spin" : ""}`} aria-hidden="true" />
+        </button>
+      </HomeToolbar>
+
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-hairline" role="group" aria-label="漫画分类">
         {HOME_FILTERS.map((name) => (
           <button
             key={name}
             type="button"
             onClick={() => setHomeFilter(name)}
             aria-pressed={homeFilter === name}
-            className={[
-              "h-[30px] rounded-pill px-3.5 text-xs font-medium transition-colors",
-              homeFilter === name
-                ? "bg-zinc-900 text-white"
-                : "border border-zinc-300 text-zinc-500 hover:text-zinc-900",
-            ].join(" ")}
+            className={homeTabClass}
           >
             {name}
           </button>
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      {picks.length > 0 && homeFilter === "全部" && (
+        <section aria-label="编辑推荐" className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold text-zinc-900">编辑推荐</h2>
+            <span className="text-xs text-zinc-500">{picks.length} 部</span>
+          </div>
+          <div className="flex snap-x gap-2.5 overflow-x-auto">
+            {picks.map((card) => (
+              <button key={card.aid} type="button" onClick={() => props.onOpenComic(card.aid)}
+                className="w-[32%] max-w-36 flex-none snap-start space-y-1.5 text-left">
+                <div className="aspect-[3/4] overflow-hidden rounded-[14px] bg-zinc-200">
+                  <CoverImage src={card.cover} aid={card.aid} alt="" className="h-full w-full object-cover" />
+                </div>
+                <span className="block truncate text-[13px] font-medium">{card.title}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="text-[15px] font-semibold text-zinc-900">最新更新</div>
+          <h2 className="text-[15px] font-semibold text-zinc-900">最近更新</h2>
           {latest !== null ? (
             <span className="font-mono text-[10px] text-zinc-400">
               {visibleCards.length}/{latestCards.length}
             </span>
           ) : null}
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="刷新最新更新"
-            title="刷新最新更新"
-            onClick={() => void refreshLatest()}
-            disabled={latestValidating}
-            className="flex h-9 w-9 items-center justify-center rounded-pill border border-zinc-200 bg-white text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${latestValidating ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
-          <ListViewToggle value={viewMode} onChange={setViewMode} />
-        </div>
+        <ListViewToggle value={viewMode} onChange={setViewMode} />
       </div>
 
       {latestErrorText && latest === null ? (
@@ -376,12 +385,12 @@ export default function HomePage(props: {
       ) : (
         <>
         {viewMode === "card" ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {visibleCards.map((item, idx) => (
-              <div key={`${item.aid}-${idx}`} className="flex h-full flex-col gap-2">
+              <div key={`${item.aid}-${idx}`} className="flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-[14px] border border-hairline bg-surface/80 pb-2">
                 <button
                   type="button"
-                  className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-zinc-100"
+                  className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-200"
                   onClick={() => item.aid && props.onOpenComic(item.aid)}
                   disabled={!item.aid}
                 >
@@ -397,17 +406,14 @@ export default function HomePage(props: {
                 </button>
                 <button
                   type="button"
-                  className="line-clamp-2 text-left text-[13px] font-medium leading-snug text-zinc-900 hover:underline"
+                  className="line-clamp-2 px-2.5 text-left text-[13px] font-semibold leading-snug text-zinc-900 hover:underline"
                   onClick={() => item.aid && props.onOpenComic(item.aid)}
                   disabled={!item.aid}
                 >
                   {item.title}
                 </button>
-                <div className="space-y-1 text-[11px] leading-4 text-zinc-500">
-                  <div className="truncate">作者：{item.author || "未知"}</div>
-                  <div className="truncate font-mono text-[10px] tracking-wide text-zinc-400">
-                    AID：{item.aid || "—"}
-                  </div>
+                <div className="mt-auto truncate px-2.5 text-xs text-zinc-600">
+                  {item.author || "未知作者"}
                 </div>
               </div>
             ))}
@@ -417,7 +423,7 @@ export default function HomePage(props: {
             {visibleCards.map((item, idx) => (
               <div
                 key={`${item.aid}-${idx}`}
-                className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-white p-2.5 shadow-sm"
+                className="flex items-center gap-3 rounded-[14px] border border-hairline bg-surface/80 p-2.5"
               >
                 <div className="relative h-[76px] w-[57px] flex-none overflow-hidden rounded-md bg-zinc-100">
                   <CoverImage
@@ -465,7 +471,7 @@ export default function HomePage(props: {
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-3">
+      {!picks.length && <div className="flex flex-col gap-3">
         <div className="text-[15px] font-semibold text-zinc-900">编辑推荐</div>
         {promoteError ? (
           <div className="rounded-lg border border-zinc-200 p-3 text-sm text-red-600">
@@ -476,18 +482,9 @@ export default function HomePage(props: {
         ) : promote.length === 0 ? (
           <EmptyState title="今日暂无推荐" compact />
         ) : (
-          <div className="flex h-24 items-center justify-between gap-3 overflow-hidden rounded-lg bg-gradient-to-br from-accent to-accent-strong px-4">
-            <div className="min-w-0">
-              <div className="font-mono text-[9px] uppercase tracking-[0.13em] text-accent-fg/70">
-                DAILY PICK
-              </div>
-              <div className="mt-1 truncate text-[15px] font-medium text-accent-fg">
-                今日精选 · {promote.length} 个专题
-              </div>
-            </div>
-          </div>
+          <div className="text-sm text-zinc-600">今日精选 · {promote.length} 个专题</div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

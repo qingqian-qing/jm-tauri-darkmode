@@ -16,7 +16,12 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import android.widget.TextView
+import okhttp3.OkHttpClient
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -42,13 +47,26 @@ internal class AcfanPlayback(
   private var rendered = false
   private val timeout = Runnable { error(if (rendered) "分片缓冲超时，请换线路" else "首帧加载超时，请重试或换线路") }
 
-  fun start(url: String) {
+  fun start(url: String, proxy: String, title: String) {
     val uri = Uri.parse(url)
     val hostName = uri.host.orEmpty().lowercase()
     require(uri.scheme == "https" && uri.userInfo == null && uri.path == "/api/v2/m3u8/play" &&
       (hostName.endsWith(".work") || hostName.endsWith(".acfan.com") || hostName == "acfan.com"))
-    val http = DefaultHttpDataSource.Factory()
-      .setConnectTimeoutMs(8000).setReadTimeoutMs(12000)
+    val client = OkHttpClient.Builder()
+      .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
+      .followSslRedirects(false)
+    if (proxy.isNotBlank()) {
+      val endpoint = Uri.parse(proxy)
+      val type = when (endpoint.scheme?.lowercase()) {
+        "http" -> Proxy.Type.HTTP
+        "socks5", "socks5h" -> Proxy.Type.SOCKS
+        else -> throw IllegalArgumentException()
+      }
+      require(endpoint.userInfo == null && endpoint.port in 1..65535)
+      val address = InetSocketAddress.createUnresolved(requireNotNull(endpoint.host), endpoint.port)
+      client.proxy(Proxy(type, address))
+    }
+    val http = OkHttpDataSource.Factory(client.build())
       .setUserAgent(WebSettings.getDefaultUserAgent(activity))
       .setDefaultRequestProperties(mapOf("Referer" to "https://${uri.authority}/"))
     // Signed endpoints don't end in .m3u8. Force the HLS parser, including AES-128 keys.
@@ -56,6 +74,16 @@ internal class AcfanPlayback(
     view.visibility = View.INVISIBLE
     host.addView(view, inline)
     view.player = player
+    view.findViewById<TextView>(R.id.video_title).text = title
+    val speed = view.findViewById<TextView>(R.id.video_speed)
+    val speeds = floatArrayOf(1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f)
+    var speedIndex = 0
+    speed.setOnClickListener {
+      speedIndex = (speedIndex + 1) % speeds.size
+      player.setPlaybackSpeed(speeds[speedIndex])
+      speed.text = speeds[speedIndex].toString().removeSuffix(".0") + "×"
+      view.showController()
+    }
     view.setFullscreenButtonClickListener { enabled -> setFullscreen(enabled) }
     val scale = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
       override fun onScale(detector: ScaleGestureDetector): Boolean {
