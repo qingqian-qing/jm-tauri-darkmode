@@ -7,7 +7,6 @@ import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
-import PageHeader from "../components/PageHeader";
 import { usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { createSearchAdapter } from "../sources/searchAdapter";
 import type { SearchAdapter } from "../sources/searchAdapter";
@@ -565,18 +564,13 @@ export default function SearchPage(props: {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader eyebrow="JM · 检索" title="搜索" />
-      <div className="font-mono text-[11px] tracking-wide text-zinc-500">
-        搜索 ·{" "}
-        {committedQuery
-          ? `${total != null ? `共 ${String(total)} 条 · ` : ""}已加载 ${list.length}${
-              loadedPages > 0 ? ` · 第 ${loadedPages} 页` : ""
-            }`
-          : "输入关键词或 AID 开始检索"}
-      </div>
-
-      <div className="rounded-lg border border-zinc-200 bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-zinc-900">条件</div>
+      <header className="flex min-h-11 items-center justify-between gap-2 text-zinc-900">
+        <h1 className="text-[28px] font-bold tracking-tight">搜索</h1>
+        <div className="rounded-full bg-surface p-1">
+          <ListViewToggle value={viewMode} onChange={setViewMode} />
+        </div>
+      </header>
+      <div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -586,7 +580,7 @@ export default function SearchPage(props: {
               // return. Kept as `type="text"`: `type="search"` would change the
               // field's ARIA role (searchbox) for no extra phone benefit.
               enterKeyHint="search"
-              className="h-9 w-full rounded-pill border border-zinc-300 pl-10 pr-3.5 text-[13px]"
+              className="h-11 w-full rounded-full bg-surface pl-10 pr-4 text-sm focus:ring-2 focus:ring-accent/40"
               placeholder={adapter.placeholder}
               value={queryInput}
               onFocus={() => {
@@ -627,7 +621,7 @@ export default function SearchPage(props: {
             {historyOpen ? (
               <div
                 ref={dropdownRef}
-                className="glass absolute left-0 right-0 top-10 z-20 max-h-[280px] overflow-auto rounded-xl"
+                className="glass absolute left-0 right-0 top-12 z-20 max-h-[280px] overflow-auto rounded-xl"
               >
                 <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 text-xs text-zinc-600">
                   <div>搜索记录</div>
@@ -685,7 +679,7 @@ export default function SearchPage(props: {
           </div>
           <button
             type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+            className="h-11 rounded-full bg-accent px-5 text-sm font-medium text-accent-fg disabled:opacity-60"
             onClick={() => void runSearch()}
             disabled={!queryInput.trim()}
           >
@@ -695,7 +689,7 @@ export default function SearchPage(props: {
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select
-            className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            className="h-9 rounded-full bg-surface px-3 text-sm"
             value={searchSort}
             aria-label="排序方式"
             onChange={(e) => {
@@ -715,7 +709,7 @@ export default function SearchPage(props: {
               </option>
             ))}
           </select>
-          <label className="flex h-9 items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-700">
+          <label className="flex h-9 items-center gap-2 rounded-full bg-surface px-3 text-sm text-zinc-700">
             <span className="whitespace-nowrap text-xs text-zinc-500">每次加载</span>
             <select
               className="h-7 rounded border-0 bg-transparent text-sm"
@@ -732,10 +726,11 @@ export default function SearchPage(props: {
           </label>
         </div>
 
+        {(committedQuery || loading || items.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+            className="h-10 rounded-full bg-surface px-3 text-xs font-medium hover:bg-zinc-50 disabled:opacity-60"
             onClick={() => void loadMore()}
             disabled={loading || !canLoadMore}
           >
@@ -743,7 +738,7 @@ export default function SearchPage(props: {
           </button>
           <button
             type="button"
-            className="h-9 rounded-pill border border-zinc-300 px-3.5 text-[13px] hover:bg-zinc-50 disabled:opacity-60"
+            className="h-10 rounded-full bg-surface px-3 text-xs font-medium hover:bg-zinc-50 disabled:opacity-60"
             onClick={clearResults}
             disabled={!committedQuery && !items.length}
           >
@@ -754,6 +749,7 @@ export default function SearchPage(props: {
           </div>
         </div>
 
+        )}
         {errorText ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             <span className="min-w-0 flex-1">{errorText}</span>
@@ -769,10 +765,13 @@ export default function SearchPage(props: {
         ) : null}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4">
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-zinc-900">
-          <div>结果</div>
-          <ListViewToggle value={viewMode} onChange={setViewMode} />
+      <div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/60 pt-4">
+          <h2 className="text-lg font-semibold text-zinc-900">{committedQuery ? "搜索结果" : "JM 漫画"}</h2>
+          {committedQuery && <span role="status" className="text-xs text-zinc-500">
+            {total != null ? `共 ${String(total)} 条 · ` : ""}已加载 {list.length}
+            {loadedPages > 0 ? ` · 第 ${loadedPages} 页` : ""}
+          </span>}
         </div>
         {!list.length && !loading ? (
           <EmptyState
@@ -795,7 +794,7 @@ export default function SearchPage(props: {
                 return (
                   <div
                     key={`${aid}-${idx}`}
-                    className="flex flex-col overflow-hidden rounded-md border border-zinc-200 bg-surface"
+                    className="flex flex-col overflow-hidden rounded-2xl bg-surface"
                   >
                     <button
                       type="button"
@@ -841,7 +840,7 @@ export default function SearchPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-md border border-zinc-200 bg-surface px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-3 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <div className="relative h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
@@ -865,7 +864,7 @@ export default function SearchPage(props: {
                   </div>
                   <button
                     type="button"
-                    className="h-8 flex-none rounded-md border border-zinc-200 bg-surface px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                    className="h-8 flex-none rounded-2xl bg-surface px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
                     onClick={() => openResult(item)}
                     disabled={!aid}
                   >

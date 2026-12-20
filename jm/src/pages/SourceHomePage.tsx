@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import type { Session } from "../auth/session";
 import { useSourceMode } from "../source";
+import SourceSwitch from "../components/SourceSwitch";
 import HomePage from "./HomePage";
 import VideoHomePage from "./VideoHomePage";
 
@@ -20,7 +21,14 @@ export default function SourceHomePage(props: {
   );
 
   return (
-    <main aria-label={source === "acfan" ? "A站视频" : "JM 漫画"} className="min-w-0 pb-2">
+    <main aria-label={source === "acfan" ? "A站视频" : "JM 漫画"} className="min-w-0 pb-4 text-zinc-900">
+      <header className="mb-4 flex items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2.5 text-[26px] font-bold tracking-tight">
+          <img src="/favicon.png" width={38} height={38} alt="" className="rounded-xl object-cover" />
+          jmA
+        </h1>
+        <SourceSwitch />
+      </header>
       {source === "acfan" ? (
         <VideoHomePage />
       ) : (

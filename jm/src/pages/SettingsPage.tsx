@@ -506,6 +506,11 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
       showToast({ ok: false, text: "暂无可用更新包" });
       return;
     }
+    if (!updateInfo.asset.url.startsWith("https://github.com/qingqian-qing/jm-tauri-darkmode/releases/download/")) {
+      await openUrl("https://github.com/qingqian-qing/jm-tauri-darkmode/releases").catch(() =>
+        showToast({ ok: false, text: "无法打开发布页" }));
+      return;
+    }
     updateDownloadUrlRef.current = updateInfo.asset.url;
     setUpdateDownloadProgress(0);
     setUpdateDownloading(true);
@@ -561,7 +566,13 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             <ArrowLeft className="h-5 w-5" />
           </button>
         )}
-        <h1 className="text-2xl font-semibold">{category ? categories[category].title : "设置"}</h1>
+        <h1 className="text-[28px] font-bold tracking-tight">{category ? categories[category].title : "设置"}</h1>
+        {!category && (
+          <button type="button" aria-label="关于 jmA" className="ml-auto inline-flex h-10 items-center gap-2 rounded-full bg-surface px-3 text-sm font-semibold hover:bg-zinc-50"
+            onClick={() => { previousScroll.current = window.scrollY; setCategory("about"); window.scrollTo(0, 0); }}>
+            <img src="/favicon.png" alt="" className="size-6 rounded-lg" />jmA
+          </button>
+        )}
       </div>
       {!category && (
         <SettingsIndex user={props.session.user} onLogout={() => setConfirmation("logout")}
@@ -579,7 +590,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           }} />
       )}
       {category === "appearance" && (
-        <div className="rounded-3xl bg-surface p-4">
+        <div className="rounded-[18px] bg-surface p-4">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <div className="text-sm font-medium text-zinc-900">外观</div>
             <div className="text-xs text-zinc-500">
@@ -653,7 +664,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           {/* Android only — both switches drive the native shell, so they are not
               shown where that shell does not exist. */}
           {hasAndroidShell() ? (
-            <div className="rounded-3xl bg-surface p-4">
+            <div className="rounded-[18px] bg-surface p-4">
               <div className="mb-3 text-sm font-medium text-zinc-900">阅读体验（Android）</div>
 
               <div className="space-y-3">
@@ -698,7 +709,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </div>
           ) : null}
 
-          <div className="rounded-3xl bg-surface p-4">
+          <div className="rounded-[18px] bg-surface p-4">
             <div className="mb-3 text-sm font-medium text-zinc-900">阅读滚动</div>
 
             <div className="space-y-3">
@@ -790,7 +801,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </div>
           </div>
 
-          <div className="rounded-3xl bg-surface p-4">
+          <div className="rounded-[18px] bg-surface p-4">
             <div className="mb-3 text-sm font-medium text-zinc-900">阅读性能</div>
             <div className="space-y-3">
               <div className="text-sm text-zinc-700">
@@ -835,7 +846,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
       {/* Keep the draft and pending test alive when navigating between categories. */}
       <div hidden={category !== "network"} className="space-y-4 pb-[var(--jm-keyboard-height)]">
         <ProxySettings onSaved={setSavedProxy} />
-        <div className="rounded-3xl bg-surface p-4">
+        <div className="rounded-[18px] bg-surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium text-zinc-900">JM API 域名</div>
             <div className="flex items-center gap-2">
@@ -924,7 +935,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
       </div>
       {category === "storage" && (
         <>
-          <div className="rounded-3xl bg-surface p-4">
+          <div className="rounded-[18px] bg-surface p-4">
             <div className="mb-3 text-sm font-medium text-zinc-900">缓存状态</div>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <button
@@ -1021,7 +1032,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             ) : null}
           </div>
 
-          <div className="rounded-3xl bg-surface p-4">
+          <div className="rounded-[18px] bg-surface p-4">
             <div className="mb-3 text-sm font-medium text-zinc-900">阅读进度备份</div>
             <div className="space-y-2 text-xs text-zinc-600">
               <div>导出/导入的是 read-progress.sled 目录的压缩包。</div>
@@ -1078,8 +1089,15 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
 
         </>
       )}
+      {(!category || category === "about") && (
+        <button type="button" className="flex items-center justify-between rounded-[18px] bg-surface px-4 py-3 text-sm font-medium hover:bg-zinc-50"
+          onClick={() => void openUrl("https://github.com/qingqian-qing/jm-tauri-darkmode").catch(() =>
+            showToast({ ok: false, text: "无法打开开源仓库" }))}>
+          开源代码 · GPL-3.0<span className="text-xs text-zinc-500" aria-hidden>GitHub ↗</span>
+        </button>
+      )}
       {category === "about" && (appVersion ? (
-        <div className="rounded-3xl bg-surface p-4">
+        <div className="rounded-[18px] bg-surface p-4">
           <div className="mb-3 text-sm font-medium text-zinc-900">关于</div>
           <div className="text-sm text-zinc-700">
             版本：{appVersion}（{isDevBuild ? "dev" : "release"}）
@@ -1150,7 +1168,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                   type="button"
                   className="h-10 rounded-xl bg-zinc-100 px-3 text-xs text-zinc-900 hover:bg-zinc-50"
                   onClick={() =>
-                    openUrl(updateInfo?.releaseUrl || "https://github.com/alexsunxl/jm-tauri/releases/latest")
+                    openUrl("https://github.com/qingqian-qing/jm-tauri-darkmode/releases")
                   }
                 >
                   打开发布页
@@ -1159,7 +1177,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </div>
           )}
         </div>
-      ) : <div className="rounded-3xl bg-surface p-4 text-sm text-zinc-600">无法读取应用版本。</div>)}
+      ) : <div className="rounded-[18px] bg-surface p-4 text-sm text-zinc-600">无法读取应用版本。</div>)}
       <ConfirmDialog open={confirmation !== null} danger
         title={confirmation === "logout" ? "退出 JM 登录？" : "清除全部阅读缓存？"}
         description={confirmation === "logout" ? "退出后需要重新登录 JM。" : "已缓存的漫画图片将被删除，下次阅读时需要重新下载。"}

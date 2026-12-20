@@ -1,4 +1,10 @@
-# jm-tauri 客户端 🧭
+# <img src="jm/public/favicon.png" width="36" alt=""> jmA
+
+[下载 Android ARM64 安装包](https://github.com/qingqian-qing/jm-tauri-darkmode/releases/latest) · [源代码](https://github.com/qingqian-qing/jm-tauri-darkmode) · [GPL-3.0](LICENSE)
+
+jmA 是基于 Tauri、React 和 Android Media3 的第三方客户端。首页可切换 JM 和 A站，底部搜索固定用于 JM。Android 包名为 `jm.qian`。界面布局参考 [Kole Jain · Mobile App UI](https://www.kolejain.com/resources?scrollTo=mobile-app-ui)。
+
+当前 Android 工作流使用临时签名，新旧版本可能无法覆盖安装。卸载前请备份本地数据。
 
 > ### 本仓库是什么
 >
@@ -6,7 +12,7 @@
 > 上游采用 **GPL-3.0** 协议，版权归上游作者与贡献者所有；本仓库的改动同样以 **GPL-3.0** 发布，
 > 完整协议见 [`LICENSE`](./LICENSE)。**想要原版请直接去上游仓库**。
 
-## 本仓库的改动
+## 历史改动（部分功能已调整）
 
 | 批次 | 内容 | 文档 |
 | --- | --- | --- |

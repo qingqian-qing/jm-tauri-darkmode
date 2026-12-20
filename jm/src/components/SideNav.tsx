@@ -19,10 +19,11 @@ export default function SideNav(props: {
       <nav
         aria-label="主导航"
         className={bottom
-          ? "glass glass-nav mx-auto flex max-w-lg rounded-[28px] px-1 py-1.5"
+          ? "mx-auto flex max-w-md items-center gap-3"
           : "space-y-1 rounded-[20px] border border-hairline bg-surface/80 p-2"}
       >
-        {destinations.map(({ path, label, Icon }) => (
+        <div className={bottom ? "glass glass-nav flex min-w-0 flex-1 rounded-full p-1.5" : "contents"}>
+        {destinations.filter(({ path }) => !bottom || path !== "settings").map(({ path, label, Icon }) => (
           <NavLink
             key={path}
             to={`/home/${path}`}
@@ -30,20 +31,23 @@ export default function SideNav(props: {
             title={path === "search" ? "JM 漫画搜索" : label}
             className={({ isActive }) => [
               "flex min-w-0 items-center transition-colors",
-              bottom ? "flex-1 flex-col gap-0.5 rounded-pill py-0.5 text-[11px]" : "h-11 gap-2 rounded-[14px] px-3 text-sm",
+              bottom ? "h-12 flex-1 flex-col justify-center gap-0.5 rounded-pill text-[11px]" : "h-11 gap-2 rounded-[14px] px-3 text-sm",
               isActive ? `font-semibold text-accent ${bottom ? "" : "bg-accent/10"}` : "text-zinc-600 hover:text-zinc-900",
             ].join(" ")}
           >
             {({ isActive }) => (
               <>
-                <span className={bottom ? `grid h-8 w-14 place-items-center rounded-pill transition-colors ${isActive ? "bg-accent/15" : ""}` : ""}>
-                  <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.8} aria-hidden="true" />
-                </span>
+                <Icon className="size-5" strokeWidth={isActive ? 2.2 : 1.7} aria-hidden="true" />
                 {path === "community" && !bottom ? "A站社区" : label}
               </>
             )}
           </NavLink>
         ))}
+        </div>
+        {bottom && <NavLink to="/home/settings" aria-label="设置"
+          className="glass glass-nav flex size-[60px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] text-zinc-600 aria-[current=page]:font-semibold">
+          <Settings size={21} strokeWidth={1.8} aria-hidden="true" />设置
+        </NavLink>}
       </nav>
       {!bottom && user && (
         <section aria-label="登录信息" className="flex items-start gap-3 rounded-[20px] border border-hairline bg-surface/80 p-4">

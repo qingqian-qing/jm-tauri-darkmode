@@ -17,26 +17,24 @@
 :root {
   color-scheme: light;
 
-  --sky-top: #ebf1fe;
-  --sky-bottom: #f6f7fc;
   /* Surfaces
    * Light mode: window and cards are both near-white, so structure is carried
    * by hairlines and by one recessed panel tone — not by stacked grey boxes. */
-  --jm-surface: 251 252 255; /* cards, popovers, toolbars (`bg-white`)        */
-  --jm-zinc-50: 246 249 254; /* inset panels + hover/selected feedback        */
-  --jm-zinc-100: 240 244 253; /* window background                            */
-  --jm-hairline: 220 224 232; /* extra-subtle separators                     */
+  --jm-surface: 255 255 255; /* cards, popovers, toolbars (`bg-white`)        */
+  --jm-zinc-50: 250 250 251; /* inset panels + hover/selected feedback        */
+  --jm-zinc-100: 245 245 247; /* window background                            */
+  --jm-hairline: 228 228 231; /* extra-subtle separators                     */
 
   /* Neutral scale — four text levels: 900 ink / 700 body / 500 mute / 400 faint */
-  --jm-zinc-200: 223 228 238; /* borders / dividers                            */
-  --jm-zinc-300: 195 204 220; /* strong borders                               */
-  --jm-zinc-400: 132 140 156; /* placeholders, faint text                     */
-  --jm-zinc-500: 100 105 116; /* muted text                                   */
-  --jm-zinc-600: 79 85 98; /* secondary text                                */
-  --jm-zinc-700: 57 66 88; /* body text                                       */
-  --jm-zinc-800: 40 52 72; /* emphasised text, hover fill                      */
-  --jm-zinc-900: 30 35 46; /* primary text + inverted (dark) fills             */
-  --jm-zinc-950: 21 25 34; /* press states                                     */
+  --jm-zinc-200: 229 229 232; /* borders / dividers                            */
+  --jm-zinc-300: 210 210 215; /* strong borders                               */
+  --jm-zinc-400: 137 137 144; /* placeholders, faint text                     */
+  --jm-zinc-500: 104 104 111; /* muted text                                   */
+  --jm-zinc-600: 83 83 90; /* secondary text                                */
+  --jm-zinc-700: 57 57 62; /* body text                                       */
+  --jm-zinc-800: 39 39 42; /* emphasised text, hover fill                      */
+  --jm-zinc-900: 24 24 27; /* primary text + inverted (dark) fills             */
+  --jm-zinc-950: 16 16 18; /* press states                                     */
 
   /* Frosted-glass surfaces ("liquid glass"): translucency, a specular top
      edge and an outer drop shadow. Only used on the floating bottom bar and
@@ -68,23 +66,21 @@
 .dark {
   color-scheme: dark;
 
-  --sky-top: #1d222c;
-  --sky-bottom: #1b1c23;
   /* Deep slate layers keep contrast without a pure black canvas. */
-  --jm-surface: 39 44 54;
-  --jm-zinc-50: 35 39 48;
-  --jm-zinc-100: 28 31 40;
-  --jm-hairline: 55 62 76;
+  --jm-surface: 32 32 32;
+  --jm-zinc-50: 39 39 39;
+  --jm-zinc-100: 20 20 20;
+  --jm-hairline: 53 53 53;
 
-  --jm-zinc-200: 56 65 81;
-  --jm-zinc-300: 71 84 102;
-  --jm-zinc-400: 133 145 166;
-  --jm-zinc-500: 161 171 190;
-  --jm-zinc-600: 182 187 197;
-  --jm-zinc-700: 209 216 229;
-  --jm-zinc-800: 223 229 240;
-  --jm-zinc-900: 230 233 240;
-  --jm-zinc-950: 247 250 255;
+  --jm-zinc-200: 57 57 57;
+  --jm-zinc-300: 80 80 80;
+  --jm-zinc-400: 142 142 147;
+  --jm-zinc-500: 165 165 171;
+  --jm-zinc-600: 190 190 191;
+  --jm-zinc-700: 217 217 218;
+  --jm-zinc-800: 232 232 234;
+  --jm-zinc-900: 248 248 250;
+  --jm-zinc-950: 255 255 255;
 
   --jm-glass-alpha: 0.62;
   --jm-glass-line-alpha: 0.14;
@@ -686,10 +682,15 @@ html[data-shell="android"] select {
   box-shadow: inset 0 0 0 1px rgb(39 39 42);
 }
 
-/* Mist and slate paper behind the navigation stack, not the reader. */
-.home-mobile-safe-bottom {
-  background-image: linear-gradient(175deg, var(--sky-top), var(--sky-bottom) 92vh);
+/* Keep surfaces quiet; the floating controls provide the elevation. */
+.mobile-bottom-nav .glass-nav {
+  background-color: rgb(var(--jm-surface) / .82);
+  box-shadow: inset 0 0 0 1px rgb(var(--jm-zinc-900) / .08), 0 5px 22px rgb(0 0 0 / .12);
 }
-.home-mobile-safe-bottom .shadow-sm {
-  box-shadow: 0 2px 10px rgb(11 21 45 / .045), inset 0 1px rgb(255 255 255 / .08);
+.mobile-bottom-nav a[aria-current="page"] {
+  background: rgb(var(--jm-zinc-900) / .09);
+  color: rgb(var(--jm-zinc-900));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-bottom-nav .glass-nav { background-color: rgb(var(--jm-surface)); }
 }

@@ -1095,8 +1095,8 @@ export default function LoginPage(props: { onLoggedIn: (session: Session) => voi
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-white/10">
               <BookOpen className="h-5 w-5" />
             </div>
-            <div className="mt-10 font-mono text-[10px] uppercase tracking-[0.2em] text-white/55">
-              JM COMIC READER
+            <div className="mt-10 text-lg font-bold text-white/55">
+              jmA
             </div>
             <h1 className="mt-3 max-w-[230px] text-[34px] font-medium leading-[1.08]">
               把阅读，
@@ -1104,7 +1104,7 @@ export default function LoginPage(props: { onLoggedIn: (session: Session) => voi
               留给自己。
             </h1>
             <p className="mt-5 max-w-[250px] text-sm leading-6 text-white/65">
-              登录后同步收藏、阅读进度与签到状态。凭据只保存在本机，可随时关闭自动登录。
+              登录 JM 漫画账号。你可以在这里切换连接线路或关闭自动登录。
             </p>
           </div>
           <div className="border-t border-white/10 pt-5">
@@ -1117,18 +1117,10 @@ export default function LoginPage(props: { onLoggedIn: (session: Session) => voi
 
         <section className="flex min-h-[520px] min-w-0 flex-col px-4 pb-5 pt-6 sm:px-6 lg:min-h-[620px] lg:px-8 lg:pb-7 lg:pt-8">
           <div className="flex items-center gap-2 lg:hidden">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white">
-              <BookOpen className="h-4 w-4" />
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-              JM COMIC READER
-            </span>
+            <img src="/favicon.png" alt="" className="size-11 rounded-2xl" />
+            <span className="text-2xl font-bold tracking-tight">jmA</span>
           </div>
-
-          <div className="mt-7 lg:mt-0">
-            <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">
-              ACCOUNT
-            </div>
+          <div className="mt-6 lg:mt-0">
             <h2 className="text-[30px] font-medium leading-none text-zinc-900">账号中心</h2>
             <p className="mt-2 text-sm text-zinc-500">登录、注册或调整连接线路。</p>
           </div>

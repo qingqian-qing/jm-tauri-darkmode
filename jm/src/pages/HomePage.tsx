@@ -9,7 +9,7 @@ import CoverImage from "../components/CoverImage";
 import EmptyState from "../components/EmptyState";
 import ListViewToggle from "../components/ListViewToggle";
 import Loading from "../components/Loading";
-import { HomeToolbar, homeSearchClass, homeTabClass } from "../components/SourceSwitch";
+import { homeSearchClass, homeTabClass } from "../components/SourceSwitch";
 import { getImgBase } from "../config/endpoints";
 import { type ViewMode, usePersistedViewMode } from "../hooks/usePersistedViewMode";
 import { readJsonStorage, readStorage, removeStorage, writeJsonStorage, writeStorage } from "../utils/storage";
@@ -178,6 +178,7 @@ export default function HomePage(props: {
 }) {
   const [promote, setPromote] = useState<unknown[] | null>(null);
   const [promoteError, setPromoteError] = useState<string>("");
+  const [expanded, setExpanded] = useState(false);
   // Survives opening a comic and coming back — and an Android process kill.
   const [homeFilter, setHomeFilter] = useState<string>(() => readStorage("jm_home_filter") ?? "全部");
   useEffect(() => {
@@ -293,19 +294,19 @@ export default function HomePage(props: {
 
   return (
     <div className="space-y-3">
-      <HomeToolbar>
+      <div className="flex items-center gap-2">
         <Link to="/home/search" aria-label="搜索 JM 漫画" className={`${homeSearchClass} pr-3`}>
           <Search className="h-4 w-4 flex-none" aria-hidden="true" />
           <span className="truncate">搜索漫画、作者或车号</span>
         </Link>
         <button type="button" aria-label="刷新最新更新" title="刷新最新更新"
           onClick={() => void refreshLatest()} disabled={latestValidating}
-          className="grid h-11 w-11 flex-none place-items-center rounded-full text-zinc-700 hover:bg-accent/10 disabled:opacity-60">
+          className="grid size-11 flex-none place-items-center rounded-full bg-surface text-zinc-700 hover:bg-zinc-200 disabled:opacity-60">
           <RefreshCw className={`h-[18px] w-[18px] ${latestValidating ? "animate-spin" : ""}`} aria-hidden="true" />
         </button>
-      </HomeToolbar>
+      </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto border-b border-hairline" role="group" aria-label="漫画分类">
+      <div className="flex items-center gap-3 overflow-x-auto" role="group" aria-label="漫画分类">
         {HOME_FILTERS.map((name) => (
           <button
             key={name}
@@ -321,14 +322,16 @@ export default function HomePage(props: {
 
       {picks.length > 0 && homeFilter === "全部" && (
         <section aria-label="编辑推荐" className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-semibold text-zinc-900">编辑推荐</h2>
-            <span className="text-xs text-zinc-500">{picks.length} 部</span>
-          </div>
-          <div className="flex snap-x gap-2.5 overflow-x-auto">
+          <h2 className="text-lg font-semibold">
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+              className="flex min-h-10 items-center gap-1">
+              编辑推荐 <ChevronRight className={`size-4 text-zinc-500 transition-transform ${expanded ? "rotate-90" : ""}`} aria-hidden="true" />
+            </button>
+          </h2>
+          <div className={expanded ? "grid grid-cols-3 gap-3 sm:grid-cols-5" : "flex snap-x gap-3 overflow-x-auto"}>
             {picks.map((card) => (
               <button key={card.aid} type="button" onClick={() => props.onOpenComic(card.aid)}
-                className="w-[32%] max-w-36 flex-none snap-start space-y-1.5 text-left">
+                className={`min-w-0 space-y-2 text-left ${expanded ? "" : "w-[29%] max-w-36 flex-none snap-start"}`}>
                 <div className="aspect-[3/4] overflow-hidden rounded-[14px] bg-zinc-200">
                   <CoverImage src={card.cover} aid={card.aid} alt="" className="h-full w-full object-cover" />
                 </div>
@@ -339,14 +342,7 @@ export default function HomePage(props: {
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-semibold text-zinc-900">最近更新</h2>
-          {latest !== null ? (
-            <span className="font-mono text-[10px] text-zinc-400">
-              {visibleCards.length}/{latestCards.length}
-            </span>
-          ) : null}
-        </div>
+        <h2 className="text-lg font-semibold" title={`${visibleCards.length}/${latestCards.length}`}>最近更新</h2>
         <ListViewToggle value={viewMode} onChange={setViewMode} />
       </div>
 
@@ -387,7 +383,7 @@ export default function HomePage(props: {
         {viewMode === "card" ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {visibleCards.map((item, idx) => (
-              <div key={`${item.aid}-${idx}`} className="flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-[14px] border border-hairline bg-surface/80 pb-2">
+              <div key={`${item.aid}-${idx}`} className="flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl bg-surface pb-3">
                 <button
                   type="button"
                   className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-200"
@@ -419,11 +415,11 @@ export default function HomePage(props: {
             ))}
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="divide-y divide-hairline rounded-2xl bg-surface px-3">
             {visibleCards.map((item, idx) => (
               <div
                 key={`${item.aid}-${idx}`}
-                className="flex items-center gap-3 rounded-[14px] border border-hairline bg-surface/80 p-2.5"
+                className="flex items-center gap-3 py-3"
               >
                 <div className="relative h-[76px] w-[57px] flex-none overflow-hidden rounded-md bg-zinc-100">
                   <CoverImage

@@ -1210,7 +1210,7 @@ async fn app_update_check(app: tauri::AppHandle) -> Result<UpdateCheckInfo, Stri
         .unwrap_or(false);
     let client = http_client()?;
     let resp = client
-        .get("https://api.github.com/repos/alexsunxl/jm-tauri/releases/latest")
+        .get("https://api.github.com/repos/qingqian-qing/jm-tauri-darkmode/releases/latest")
         .header(reqwest::header::USER_AGENT, "jm-tauri")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
@@ -1293,7 +1293,7 @@ async fn app_update_download(
     if trimmed.is_empty() {
         return Err("download url is empty".to_string());
     }
-    if !trimmed.starts_with("https://github.com/alexsunxl/jm-tauri/releases/download/") {
+    if !trimmed.starts_with("https://github.com/qingqian-qing/jm-tauri-darkmode/releases/download/") {
         return Err("unsupported download url".to_string());
     }
     let download_url = trimmed.to_string();

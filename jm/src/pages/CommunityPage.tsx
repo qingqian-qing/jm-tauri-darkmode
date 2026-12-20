@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import PageHeader from "../components/PageHeader";
+import { UserRound, LogOut } from "lucide-react";
 import AcfanCommunityPanel from "../acfan/AcfanCommunityPanel";
 import AcfanLoginDialog from "../acfan/AcfanLoginDialog";
 import { acfanLogout, acfanMe } from "../acfan/client";
@@ -27,12 +27,9 @@ export default function CommunityPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        eyebrow="A站 · AcFan"
-        title="社区"
-        description="广场、关注、动态与评论。"
-        action={
-          account.loggedIn ? (
+      <header className="flex min-h-11 items-center justify-between gap-3 text-zinc-900">
+        <h1 className="text-[28px] font-bold tracking-tight">社区</h1>
+        {account.loggedIn ? (
             <button
               type="button"
               onClick={() => {
@@ -40,22 +37,21 @@ export default function CommunityPage() {
                 setAccount(acfanMe());
                 setRefreshKey((key) => key + 1);
               }}
-              className="rounded-pill border border-zinc-300 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-50"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-surface px-4 text-sm hover:bg-zinc-50"
               title={`退出 ${account.account}`}
             >
-              退出
+              <LogOut size={16} />退出
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
-              className="rounded-pill border border-zinc-300 px-3 py-1.5 text-xs text-zinc-800 hover:bg-zinc-50"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-surface px-4 text-sm hover:bg-zinc-50"
             >
-              登录 A站
+              <UserRound size={16} />登录 A站
             </button>
-          )
-        }
-      />
+          )}
+      </header>
       <AcfanCommunityPanel
         key={refreshKey}
         account={account}

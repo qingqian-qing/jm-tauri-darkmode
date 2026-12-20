@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Clock3, Code2, ExternalLink, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BookOpen, Clock3, Code2, ExternalLink } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { registerBackHandler } from "../platform/shell";
@@ -73,32 +73,23 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
       aria-labelledby="jm-notice-title"
       className="safe-area-x relative flex h-[100dvh] w-full flex-col overflow-hidden bg-zinc-100 text-zinc-900"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-pill bg-accent/10 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 -left-20 h-80 w-80 rounded-pill bg-accent/5 blur-3xl"
-      />
-
-      <header className="safe-area-top relative mx-auto flex w-full max-w-md shrink-0 flex-col items-center px-5 pb-3 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-accent-strong text-accent-fg shadow-lg shadow-accent/20">
-          <ShieldAlert className="h-6 w-6" />
-        </div>
-        <div className="mt-3 font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-500">
-          JM · READ BEFORE ENTER
+      <header className="safe-area-top mx-auto w-full max-w-md shrink-0 px-5 pb-2">
+        <div className="mb-4 mt-3 flex items-center gap-3">
+          <img src="/favicon.png" alt="" className="size-12 rounded-2xl" />
+          <span className="text-2xl font-bold tracking-tight">jmA</span>
         </div>
         <h1 id="jm-notice-title" className="mt-1.5 text-xl font-semibold tracking-tight">
           使用须知与开源致谢
         </h1>
         <p className="mt-2 text-[13px] leading-5 text-zinc-600">
-          进入应用前请完整阅读以下说明。倒计时结束前无法进入，也无法返回跳过。
+          请先阅读以下说明，倒计时结束后即可进入。
         </p>
       </header>
 
       <div className="relative mx-auto min-h-0 w-full max-w-md flex-1 overflow-y-auto px-5 py-2">
-        <section className="rounded-lg border border-zinc-200 bg-surface p-4 shadow-sm">
+        <RepoRow name="在 GitHub 查看 jmA 源码" author="qingqian-qing" role="GPL-3.0"
+          url="https://github.com/qingqian-qing/jm-tauri-darkmode" />
+        <section className="mt-3 rounded-2xl bg-surface p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <AlertTriangle className="h-4 w-4 text-accent" />
             使用须知
@@ -119,7 +110,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
           </ul>
         </section>
 
-        <section className="mt-3 rounded-lg border border-zinc-200 bg-surface p-4 shadow-sm">
+        <section className="mt-3 rounded-2xl bg-surface p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Code2 className="h-4 w-4 text-accent" />
             用到的仓库与致谢
@@ -169,7 +160,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
             />
           </div>
           <p className="mt-3 text-[11.5px] leading-4 text-zinc-500">
-            本应用基于 GPL-3.0 协议发布，构建源码：qingqian-qing/jm-tauri-darkmode。
+            以上链接可查看对应项目的源码与许可。
           </p>
         </section>
       </div>

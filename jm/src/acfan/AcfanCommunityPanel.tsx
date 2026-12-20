@@ -167,14 +167,15 @@ export default function AcfanCommunityPanel(props: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex rounded-pill bg-zinc-50 p-1">
+        <div className="flex rounded-full bg-surface p-1">
           {SCOPES.map((item) => (
             <button
               key={item.id}
               type="button"
+              aria-pressed={scope === item.id}
               onClick={() => setScope(item.id)}
               className={[
-                "rounded-pill px-3 py-1.5 text-xs font-medium transition-colors",
+                "rounded-pill px-3 py-2 text-sm font-medium transition-colors",
                 scope === item.id ? "bg-accent text-accent-fg" : "text-zinc-600 hover:text-zinc-900",
               ].join(" ")}
             >
@@ -187,10 +188,11 @@ export default function AcfanCommunityPanel(props: Props) {
             <button
               key={item.id}
               type="button"
+              aria-pressed={sort === item.id}
               onClick={() => setSort(item.id)}
               className={[
-                "rounded-pill px-2.5 py-1 text-[11px] transition-colors",
-                sort === item.id ? "bg-zinc-200 text-zinc-900" : "text-zinc-500 hover:text-zinc-800",
+                "rounded-pill px-2 py-2 text-xs transition-colors",
+                sort === item.id ? "font-semibold text-accent" : "text-zinc-500 hover:text-zinc-800",
               ].join(" ")}
             >
               {item.label}
@@ -208,36 +210,18 @@ export default function AcfanCommunityPanel(props: Props) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-surface px-3 py-2">
-        <div className="min-w-0 text-xs text-zinc-500">
-          {props.account.loggedIn
-            ? `已登录 AcFan：${props.account.account || "当前账号"}`
-            : "登录 AcFan 账号后可点赞、评论、关注和发帖"}
+      {props.account.loggedIn && (
+        <div className="flex items-center justify-between gap-2 border-t border-zinc-200/60 pt-3">
+          <span className="truncate text-sm text-zinc-600">{props.account.account || "当前账号"}</span>
+          <button type="button" onClick={openComposer}
+            className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-accent px-4 text-sm font-medium text-accent-fg">
+            <Plus className="size-4" />发帖
+          </button>
         </div>
-        <div className="flex flex-none items-center gap-2">
-          {props.account.loggedIn ? (
-            <button
-              type="button"
-              onClick={openComposer}
-              className="inline-flex items-center gap-1 rounded-pill bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              发帖
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={props.onRequireLogin}
-              className="rounded-pill border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
-            >
-              登录
-            </button>
-          )}
-        </div>
-      </div>
+      )}
 
       {composerOpen ? (
-        <div className="rounded-lg border border-zinc-200 bg-surface p-3">
+        <div className="rounded-[18px] bg-surface p-4">
           <div className="flex items-center justify-between">
             <div className="text-sm font-medium">发布动态</div>
             <button
@@ -313,7 +297,7 @@ export default function AcfanCommunityPanel(props: Props) {
           {posts.map((post) => (
             <article
               key={post.id}
-              className="cursor-pointer rounded-lg border border-zinc-200 bg-surface p-3.5 shadow-sm transition-colors hover:border-zinc-300"
+              className="cursor-pointer rounded-[18px] bg-surface p-4 transition-colors hover:bg-zinc-50"
               onClick={() => props.onOpenPost(post.id)}
             >
               <div className="flex items-center gap-2.5">
@@ -325,7 +309,7 @@ export default function AcfanCommunityPanel(props: Props) {
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-zinc-900">{post.author}</div>
-                  <div className="text-[11px] text-zinc-500">{post.createdAt}</div>
+                  <div className="text-[11px] text-zinc-500">{post.createdAt.replace("T", " ").slice(0, 16)}</div>
                 </div>
               </div>
 
@@ -344,7 +328,7 @@ export default function AcfanCommunityPanel(props: Props) {
                       zoomable
                       alt={`动态图片 ${index + 1}`}
                       thumb
-                      className="aspect-square w-full rounded-md object-cover"
+                      className="aspect-square w-full rounded-xl object-cover"
                     />
                   ))}
                 </div>
@@ -353,7 +337,7 @@ export default function AcfanCommunityPanel(props: Props) {
               {post.video ? (
                 <button
                   type="button"
-                  className="relative mt-3 block w-full overflow-hidden rounded-md text-left"
+                  className="relative mt-3 block w-full overflow-hidden rounded-xl text-left"
                   onClick={(event) => {
                     event.stopPropagation();
                     props.onOpenPost(post.id);
