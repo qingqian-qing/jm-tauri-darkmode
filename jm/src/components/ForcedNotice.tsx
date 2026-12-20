@@ -129,13 +129,13 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
             <RepoRow
               name="youshen2/PicaV"
               author="youshen2"
-              role="视频 / 社区界面与接口参考（AcFan）"
+              role="AcFan 接口协议研究（未复制界面）"
               url="https://github.com/youshen2/PicaV"
             />
             <RepoRow
               name="misaka10032w/Han1meViewer"
               author="misaka10032w"
-              role="播放器与视频页面 UI 参考 · Apache-2.0"
+              role="播放器交互研究（未复制界面） · Apache-2.0"
               url="https://github.com/misaka10032w/Han1meViewer"
             />
             <RepoRow
@@ -152,7 +152,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
             />
           </div>
           <p className="mt-3 text-[11.5px] leading-4 text-zinc-500">
-            以上链接可查看对应项目的源码与许可。
+            以上项目仅用于接口与交互研究；当前界面与实现为 jmA 独立开发。
           </p>
         </details>
       </div>

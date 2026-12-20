@@ -2,117 +2,48 @@
 
 [下载 Android ARM64 安装包](https://github.com/qingqian-qing/jm-tauri-darkmode/releases/latest) · [源代码](https://github.com/qingqian-qing/jm-tauri-darkmode) · [GPL-3.0](LICENSE)
 
-jmA 是基于 Tauri、React 和 Android Media3 的第三方客户端。首页可切换 JM 和 A站，底部搜索固定用于 JM。Android 包名为 `jm.qian`。界面布局参考 [Kole Jain · Mobile App UI](https://www.kolejain.com/resources?scrollTo=mobile-app-ui)。
+jmA 是一个基于 Tauri、React 和 Android Media3 的第三方客户端。首页可以在 JM 与 A站之间切换，底部搜索固定用于 JM 漫画。Android 包名为 `jm.qian`。
 
-当前 Android 工作流使用临时签名，新旧版本可能无法覆盖安装。卸载前请备份本地数据。
+当前导航、首页、视频详情、设置、书架、播放器控制栏和视觉系统均为 **jmA 自主设计实现**。项目只把其他开源项目用于接口兼容性、协议和交互方式的研究，不沿用它们的界面资源。
 
-> ### 本仓库是什么
->
-> 这是 **[alexsunxl/jm-tauri](https://github.com/alexsunxl/jm-tauri)** 的**修改版**（基于上游 `v0.1.25` 源码）。
-> 上游采用 **GPL-3.0** 协议，版权归上游作者与贡献者所有；本仓库的改动同样以 **GPL-3.0** 发布，
-> 完整协议见 [`LICENSE`](./LICENSE)。**想要原版请直接去上游仓库**。
+## 当前功能
 
-## 历史改动（部分功能已调整）
+- **JM**：登录、搜索、详情、阅读、收藏、历史、缓存、阅读进度与导出。
+- **A站**：首页推荐与分类、视频详情、选集、评论、社区动态与关键词搜索、登录、收藏、历史、下载。
+- **书架**：统一查看 JM 漫画收藏/历史/缓存，以及 A站本机收藏、历史、下载；已登录 A站时可只读查看云端喜欢和浏览记录。
+- **播放器**：Android 原生 Media3 播放，支持 HLS、AES-128、倍速、选集、续播、锁屏、长按 2 倍速、亮度/音量/进度手势、画面比例和全屏横屏。
+- **设置**：外观主题、漫画阅读、视频播放、网络与代理、缓存备份、双站账号、更新与开源信息。
+- **更新**：启动后检查 GitHub Releases，并显示可关闭的更新提示栏。
 
-| 批次 | 内容 | 文档 |
-| --- | --- | --- |
-| 1 | 暗色模式（浅色 / 深色 / 跟随系统），全站颜色改为变量驱动 | [`docs/01-darkmode.md`](docs/01-darkmode.md) |
-| 2 | 搜索增强：可指定每次加载条数、触底自动翻页、切走再回来保留结果与滚动位置 | [`docs/02-search.md`](docs/02-search.md) |
-| 3 | 圆角体系、底部导航与浮层液态玻璃、7 套主题色、导出到指定目录 / PDF、更换应用图标 | [`docs/03-ui-export-and-icon.md`](docs/03-ui-export-and-icon.md) |
-| 4 | 真机反馈修复：底部导航「阅读」菜单被裁剪、导出图片/PDF 全部失败、导出图片错位条带 | [`docs/03-ui-export-and-icon.md`](docs/03-ui-export-and-icon.md) |
-| 5 | 收藏时可指定收藏夹、新增「已缓存」页面与封面角标、移除「本地收藏」 | [`docs/05-favorites-and-cache.md`](docs/05-favorites-and-cache.md) |
-| 6 | 新增签到页面：手动签到并显示增加的经验与金币、本月打卡日历、自动打卡开关 | [`docs/06-daily-checkin.md`](docs/06-daily-checkin.md) |
-| 7 | 修复从收藏夹返回掉回默认收藏夹、新增收藏夹批量整理（多选 / 全选全夹 / 批量移动 / 批量取消收藏） | [`docs/07-favorites-batch.md`](docs/07-favorites-batch.md) |
-| 8 | 真机专项：返回键不再一按退应用、沉浸式阅读 / 常亮 / 音量键翻页、状态栏与软键盘安全区、触摸与深色细节 | [`docs/08-android-device.md`](docs/08-android-device.md) |
-| 9 | 修复开机不能自动登录：登录请求加超时与域名扫描预算，超时/断网不再被当成凭据失效清会话 | [`docs/09-auto-login.md`](docs/09-auto-login.md) |
-| 10 | 阅读统计：阅读热力图（列=周、行=星期、五档深浅）、累计时长 / 连续天数 / 累计章节，纯本地记账 | [`docs/10-reading-stats.md`](docs/10-reading-stats.md) |
+## 安装
 
-> 面向使用者的更新说明（每个版本的新增 / 移除 / 修复 / 安装方式与校验值）见 [`CHANGELOG.md`](CHANGELOG.md)。
+Android ARM64 安装包发布在 [Releases](https://github.com/qingqian-qing/jm-tauri-darkmode/releases)。当前 CI 使用临时签名，若与旧版签名不一致，请先备份本地数据再卸载旧版。
 
-### 界面预览
+## 开发
 
-| 浅色 | 深色 |
-| --- | --- |
-| ![浅色首页](docs/images/home-light.png) | ![深色首页](docs/images/home-dark.png) |
+```bash
+cd jm
+pnpm install
+pnpm exec tsc --noEmit
+pnpm build
+```
 
-| 主题色切换 | 液态玻璃底栏 |
-| --- | --- |
-| ![主题色](docs/images/accent-purple-dark.png) | ![玻璃底栏](docs/images/glass-nav-over-content.png) |
+Android 构建由 GitHub Actions 的 `android-release` 工作流完成。
 
-| 导出面板 | 图标 |
-| --- | --- |
-| ![导出面板](docs/images/export-panel-dark.png) | ![应用图标](docs/images/icon-launcher-preview.png) |
+## 开源与归属
 
-| 已缓存 | 收藏到指定收藏夹 |
-| --- | --- |
-| ![已缓存](docs/images/cached-page.png) | ![收藏夹](docs/images/favorite-folder-picker.png) |
+本项目以 **GPL-3.0** 发布，完整协议见 [LICENSE](LICENSE)。
 
-| 签到（含奖励） | 手机端底部导航 |
-| --- | --- |
-| ![签到](docs/images/daily-checkin-success.png) | ![底部导航](docs/images/daily-bottom-nav.png) |
+代码基础来自 [alexsunxl/jm-tauri](https://github.com/alexsunxl/jm-tauri)（GPL-3.0）及其后续修改版 [qusuan85-dev/jm-tauri-darkmode](https://github.com/qusuan85-dev/jm-tauri-darkmode)。上游代码、版权和许可证归属保持不变；jmA 当前的界面、功能取舍、A站集成、原生播放器和书架实现是独立开发的成果。
 
-| 收藏夹批量整理 | 返回后仍在原收藏夹 |
-| --- | --- |
-| ![批量整理](docs/images/favorites-batch-mode.png) | ![返回位置](docs/images/favorites-folder-restored.png) |
+接口与协议研究参考了以下项目，未复制其界面：
 
-### 导出图片错位的修复（第 4 批）
+- [hect0x7/JMComic-Crawler-Python](https://github.com/hect0x7/JMComic-Crawler-Python) — JM API 与图片解码
+- [JUKOMU/JMComic-Api-Java](https://github.com/JUKOMU/JMComic-Api-Java) — JM 接口实现
+- [tonquer/JMComic-qt](https://github.com/tonquer/JMComic-qt) — 图片拼接与移动端 API
+- [youshen2/PicaV](https://github.com/youshen2/PicaV) — AcFan 接口协议研究
+- [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer) — 播放器交互研究（Apache-2.0）
+- [Kyosee/VeneraX](https://github.com/Kyosee/VeneraX) — 书架与阅读交互研究
+- [open-ani/animeko](https://github.com/open-ani/animeko) — 播放器交互研究
 
-禁漫的每张图在服务器上是「横向切成 N 条、倒序存放」的，N 由 `md5(章节ID + 文件名)` 决定，且**文件名不含扩展名**。
-导出路径当时用了带扩展名的文件名去算 N，导致大部分页条数算错、重新拼接后成为错位条带
-
-## 下载与安装
-
-预编译 APK 见本仓库的 **[Releases](../../releases)** 页面：
-
-| 文件 | ABI | sha256 |
-| --- | --- | --- |
-| `jm-0.1.25-darkmode4-universal.apk` | arm64-v8a / armeabi-v7a / x86 / x86_64 | `47bf44f08823e33e0b90b5ed18b647db78f05c48698a1deaa3a4b90f71a769e7` |
-| `jm-0.1.25-darkmode4-arm64.apk` | arm64-v8a | `d6b52f6fdbcac02ebb6ed949db305d24ac510a5934c36495b2929955ce976349` |
-
-- 包名 `com.aa.jm`，版本名 `0.1.25+darkmode4`（`versionCode 1784900003`），高于原版，**可直接覆盖安装**，登录态 / 收藏 / 阅读进度不丢。
-- ⚠️ 本仓库**不包含签名密钥**：`jm/jm-release.keystore` 与 `jm/src-tauri/keystore.properties` 已加入 `.gitignore`。
-  自己构建时需要一个**同包名**的签名密钥，否则无法覆盖安装官方版（卸载重装会丢数据）。
-- 构建方式见 [`docs/04-build-and-release.md`](docs/04-build-and-release.md)。
-
----
-
-<sub>以下为上游 README 原文</sub>
-
-#  jm-tauri 客户端 🧭
-
-- 🧩 Tauri + React 客户端支持 Windows / macOS / Linux / Android(apk)
-- 🛠️ 技术栈：TypeScript、React、Vite、Tailwind CSS、Tauri (Rust)
-- ⚠️ 仅供技术研究，请勿用于其他用途
-- 💬 如有问题欢迎提 ISSUE
-- ✅ 欢迎下载体验：[release](https://github.com/alexsunxl/jm-tauri/releases/latest)
-
-## 功能概览 ✨
-- 登录/搜索/详情/阅读
-- 详情页评论（列表/回复/安全渲染）
-- 在线收藏 / 本地收藏 / 浏览记录（含本地阅读记录补充）
-- 分类与排行
-- 阅读进度记录、继续阅读、列表进度联动
-- 离线阅读缓存：浏览自动缓存图片，详情页一键缓存封面、详情/章节数据与图片，断网或登录态失效时可打开已缓存详情并继续阅读
-- 缓存管理：总量/文件数/漫画数统计、按漫画查看与删除、阈值清理（图片与离线详情数据一并清理）
-- 代理设置与 API 域名管理（含测速）
-- 下载与本地缓存（按平台写入可写目录）
-
-## why jm-tauri（亮点） 📌
-### 性能和体验
-- 基于rust和webview，性能好到爆炸
-- 多话连读：读到章节末尾后上拉即可进入下一话，无需返回目录切换章节
-- 阅读图片调度支持“可视区优先 + 慢启动爬升（先低并发快速出首屏的图片，再逐步加速到并发上限）”：先保首屏/可视内容，再自动拉满到并发上限，弱网和高速网络下都更稳更快
-### 阅读进度
-- 自动记录到章节/页
-- 列表内可直接继续阅读
-- 支持本地收藏与历史记录的进度联动
-
-## 开发文档 📚
-- 图片超分TODO：`doc/sr.md`
-- APK/JDK 说明：`doc/android-apk.md`
-- 本地运行与构建：`doc/dev.md`
-
-## 参考项目 🔗
-- JMComic-Crawler-Python：`https://github.com/hect0x7/JMComic-Crawler-Python`
-- JMComic-Api-Java：`https://github.com/JUKOMU/JMComic-Api-Java`
-- JMComic-qt：`https://github.com/tonquer/JMComic-qt`
+> jmA 不是禁漫或 AcFan 官方客户端。内容来自第三方站点，版权归原权利人。请遵守所在地区法律法规。

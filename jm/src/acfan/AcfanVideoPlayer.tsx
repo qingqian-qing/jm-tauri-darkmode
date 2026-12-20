@@ -706,7 +706,7 @@ function WebPlayer(props: AcfanVideoPlayerProps) {
         }}
       />
 
-      {/* Frosted top bar, matching Han1meViewer's player chrome. */}
+      {/* Compact translucent top bar. */}
       <div
         className={`absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 transition-all duration-200 ${
           controlsVisible || !playing || error
@@ -797,7 +797,7 @@ function WebPlayer(props: AcfanVideoPlayerProps) {
         </div>
       </div>
 
-      {/* Center: Han1meViewer-style loading cat / play-pause. */}
+      {/* Center play state. */}
       {buffering && !props.loading && !error ? (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="flex flex-col items-center gap-1">
