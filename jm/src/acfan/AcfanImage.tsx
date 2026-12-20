@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import AcfanImageViewer from "./AcfanImageViewer";
@@ -59,7 +59,7 @@ const observer = typeof IntersectionObserver === "undefined" ? null : new Inters
   (entries) => {
     for (const entry of entries) visibility.get(entry.target)?.(entry.isIntersecting);
   },
-  { rootMargin: "320px 0px" },
+  { rootMargin: "180px 0px" },
 );
 
 function thumbnail(src: string) {
@@ -81,10 +81,10 @@ type AcfanImageProps = {
   zoomable?: boolean;
 };
 
-export default function AcfanImage(props: AcfanImageProps) {
+export default memo(function AcfanImage(props: AcfanImageProps) {
   const src = props.src?.trim() ?? "";
   return <ImageContent key={`${src}:${props.thumb !== false}`} {...props} src={src} />;
-}
+});
 
 function ImageContent({ src, alt = "", thumb = true, className = "", zoomable }: AcfanImageProps) {
   const placeholder = useRef<HTMLDivElement>(null);
@@ -133,11 +133,11 @@ function ImageContent({ src, alt = "", thumb = true, className = "", zoomable }:
       </div>
     );
   }
-  if (!file) return <div ref={placeholder} className={`${className} animate-pulse bg-zinc-200`} aria-hidden="true" />;
+  if (!file) return <div ref={placeholder} className={`${className} bg-zinc-200`} aria-hidden="true" />;
 
   return (
     <>
-      <img src={file} alt={alt} decoding="async"
+      <img src={file} alt={alt} decoding="async" loading="lazy" draggable={false}
         className={`${className} bg-zinc-100 ${zoomable ? "cursor-zoom-in" : ""}`}
         role={zoomable ? "button" : undefined} tabIndex={zoomable ? 0 : undefined}
         onClick={zoomable ? (event) => {

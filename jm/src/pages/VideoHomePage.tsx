@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import useSWR from "swr";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ChevronRight, Flame, Heart, LogOut, MessageCircle, Play, RefreshCw, Search, UserRound, X } from "lucide-react";
+import { ChevronRight, Flame, Heart, MessageCircle, Play, RefreshCw, Search, X } from "lucide-react";
 
 import EmptyState from "../components/EmptyState";
 import Loading from "../components/Loading";
 import { homeSearchClass, homeTabClass } from "../components/SourceSwitch";
 import AcfanImage from "../acfan/AcfanImage";
-import AcfanLoginDialog from "../acfan/AcfanLoginDialog";
-import { acfanLogout, acfanMe, acfanRequest } from "../acfan/client";
+import { acfanMe, acfanRequest } from "../acfan/client";
 import { fetchAcfanHotWords, searchAcfanVideos } from "../acfan/search";
 import {
   normalizeCategories,
@@ -38,7 +38,7 @@ function compactNumber(value: number): string {
   return String(value);
 }
 
-function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => void }) {
+const VideoCard = memo(function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => void }) {
   const { video } = props;
   const views = compactNumber(video.watchCount);
   return (
@@ -51,7 +51,7 @@ function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => vo
         <AcfanImage
           src={video.banner || video.cover}
           alt=""
-          className="h-full w-full object-cover transition-transform duration-300 group-active:scale-[0.98]"
+          className="h-full w-full object-cover"
         />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/70 to-transparent" />
         {views ? (
@@ -89,18 +89,18 @@ function VideoCard(props: { video: AcfanVideo; onOpen: (video: AcfanVideo) => vo
       </div>
     </button>
   );
-}
+});
 
-function VideoShelf({ section, onOpen }: { section: AcfanSection; onOpen: (item: AcfanVideo) => void }) {
+const VideoShelf = memo(function VideoShelf({ section, onOpen }: { section: AcfanSection; onOpen: (item: AcfanVideo) => void }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <section>
+    <section style={{ contentVisibility: "auto", containIntrinsicSize: "auto 460px" }}>
       <div className="mb-2 flex items-center gap-2">
         <h2 className="truncate text-lg font-semibold text-zinc-900">{section.title}</h2>
         {section.subtitle && (
           <span className="truncate text-[11px] text-zinc-500">{section.subtitle}</span>
         )}
-        {section.items.length > 2 && (
+        {section.items.length > 4 && (
           <button
             type="button"
             aria-expanded={expanded}
@@ -112,31 +112,36 @@ function VideoShelf({ section, onOpen }: { section: AcfanSection; onOpen: (item:
           </button>
         )}
       </div>
-      <div
-        className={
-          expanded
-            ? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-            : "flex snap-x gap-2.5 overflow-x-auto pb-1"
-        }
-      >
-        {section.items.map((video) => (
-          <div
-            key={`${section.id}-${video.id}`}
-            className={expanded ? "min-w-0" : "w-[54%] max-w-[244px] flex-none snap-start"}
-          >
-            <VideoCard video={video} onOpen={onOpen} />
-          </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {(expanded ? section.items : section.items.slice(0, 4)).map((video) => (
+          <VideoCard key={video.id} video={video} onOpen={onOpen} />
         ))}
       </div>
     </section>
   );
+});
+
+// Only first pages are shared; never carry an in-flight response to another account.
+type PageData = Awaited<ReturnType<typeof acfanRequest>>;
+const channelPages = new Map<string, { until: number; task: Promise<PageData> }>();
+function firstPage(account: string, path: string, query: Record<string, string | number>) {
+  const key = JSON.stringify([account, path, query]);
+  const entry = channelPages.get(key);
+  if (entry && Date.now() < entry.until) return entry.task;
+  const task = acfanRequest(path, { query });
+  channelPages.set(key, { task, until: Date.now() + 60_000 });
+  if (channelPages.size > 12) channelPages.delete(channelPages.keys().next().value!);
+  void task.catch(() => {
+    if (channelPages.get(key)?.task === task) channelPages.delete(key);
+  });
+  return task;
 }
 
 export default function VideoHomePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [account, setAccount] = useState(() => acfanMe());
-  const [loginOpen, setLoginOpen] = useState(false);
+
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [channel, setChannel] = useState<ChannelID>("featured");
@@ -162,24 +167,14 @@ export default function VideoHomePage() {
   const [searchError, setSearchError] = useState("");
   const searchSeq = useRef(0);
   const channelSeq = useRef(0);
-  const [hotWords, setHotWords] = useState<string[]>([]);
+  const { data: hotWords = [] } = useSWR(["acfan-hot", account.account], () => fetchAcfanHotWords(), {
+    dedupingInterval: 300_000, revalidateOnFocus: false, shouldRetryOnError: false,
+  });
 
   useEffect(() => {
     const sync = () => setAccount(acfanMe());
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchAcfanHotWords()
-      .then((words) => {
-        if (!cancelled) setHotWords(words);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   useEffect(() => {
@@ -198,13 +193,11 @@ export default function VideoHomePage() {
     const run = async () => {
       try {
         if (channel === "featured" || channel === "restricted") {
-          const payload = await acfanRequest("station/stations", {
-            query: {
+          const payload = await firstPage(account.account, "station/stations", {
               classifyId: 4,
               page: 1,
               pageSize: 30,
               restricted: channel === "restricted" ? 1 : 0,
-            },
           });
           if (seq !== channelSeq.current) return;
           setSections(
@@ -217,23 +210,19 @@ export default function VideoHomePage() {
           return;
         }
         const type = channel === "anime" ? 2 : 4;
-        const categoryPayload = await acfanRequest("video/classTypeList", {
-          query: { type, restricted: 0 },
-        });
+        const categoryPayload = await firstPage(account.account, "video/classTypeList", { type, restricted: 0 });
         if (seq !== channelSeq.current) return;
         const cats = normalizeCategories(categoryPayload.value);
         setCategories(cats);
         const first = cats[0];
         if (!first) return;
         setCategoryId(first.id);
-        const catalogPayload = await acfanRequest("video/getByClassify", {
-          query: {
+        const catalogPayload = await firstPage(account.account, "video/getByClassify", {
             classifyId: first.id,
             page: 1,
             pageSize: 20,
             sortType: 1,
             restricted: 0,
-          },
         });
         if (seq !== channelSeq.current) return;
         const items = normalizeVideoList(
@@ -252,7 +241,8 @@ export default function VideoHomePage() {
     };
 
     void run();
-  }, [channel, refreshKey]);
+    return () => { channelSeq.current++; };
+  }, [account.account, channel, refreshKey]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -281,15 +271,15 @@ export default function VideoHomePage() {
         if (seq === searchSeq.current) setSearchLoading(false);
       }
     })();
-  }, [searchQuery, refreshKey, searchRetry]);
+  }, [account.account, searchQuery, searchRetry]);
 
-  const openVideo = (video: AcfanVideo) => {
+  const openVideo = useCallback((video: AcfanVideo) => {
     navigate(`/video/${encodeURIComponent(video.id)}`, {
       state: {
         background: { pathname: location.pathname, search: location.search, hash: location.hash },
       },
     });
-  };
+  }, [navigate, location]);
 
   const selectCategory = async (id: string) => {
     if (id === categoryId && !error) return;
@@ -382,19 +372,13 @@ export default function VideoHomePage() {
     setSearchQuery("");
   };
 
-  const onLoggedIn = () => {
-    setAccount(acfanMe());
-    setRefreshKey((key) => key + 1);
-  };
-
-  const onLogout = () => {
-    acfanLogout();
-    setAccount(acfanMe());
+  const refreshChannel = () => {
+    channelPages.clear();
     setRefreshKey((key) => key + 1);
   };
 
   const searching = Boolean(searchQuery.trim());
-  const featured = [...new Map(sections.flatMap((section) => section.items.slice(0, 1)).map((video) => [video.id, video])).values()].slice(0, 5);
+  const featured = useMemo(() => [...new Map(sections.flatMap((section) => section.items.slice(0, 1)).map((video) => [video.id, video])).values()].slice(0, 5), [sections]);
 
   return (
     <div className="space-y-3">
@@ -430,19 +414,10 @@ export default function VideoHomePage() {
               <Search size={18} />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={account.loggedIn ? onLogout : () => setLoginOpen(true)}
-            title={account.loggedIn ? `退出 ${account.account}` : "登录 A站"}
-            className="inline-flex h-11 flex-none items-center justify-center gap-1 rounded-full bg-surface px-3 text-[13px] font-medium text-zinc-700 hover:bg-zinc-200"
-          >
-            {account.loggedIn ? <LogOut size={17} /> : <UserRound size={17} />}
-            {account.loggedIn ? "退出" : "登录"}
-          </button>
         </div>
 
         {hotWords.length > 0 && !searching ? (
-          <div className="flex items-center gap-2 overflow-x-auto">
+          <div className="flex items-center gap-2 overflow-x-auto !overscroll-y-auto">
             <span className="inline-flex flex-none items-center gap-1 text-xs font-semibold text-accent"><Flame size={14} />热搜</span>
             {hotWords.map((word) => (
               <button
@@ -508,7 +483,7 @@ export default function VideoHomePage() {
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-3 overflow-x-auto" role="group" aria-label="视频频道">
+          <div className="flex items-center gap-1 overflow-x-auto !overscroll-y-auto" role="group" aria-label="视频频道">
             {CHANNELS.map((item) => (
               <button
                 key={item.id}
@@ -522,13 +497,12 @@ export default function VideoHomePage() {
             ))}
             <button
               type="button"
-              onClick={() => setRefreshKey((key) => key + 1)}
-              className="ml-auto inline-flex h-10 flex-none items-center gap-1 rounded-pill px-2 text-xs text-zinc-600 hover:text-zinc-900"
+              onClick={refreshChannel}
+              className="ml-auto grid size-10 flex-none place-items-center rounded-full text-xs text-zinc-600 hover:text-zinc-900"
               disabled={loading}
               title="刷新"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              刷新
             </button>
           </div>
 
@@ -541,7 +515,7 @@ export default function VideoHomePage() {
                 onClick={() => {
                   if (catalog.length) void loadMoreCatalog();
                   else if (categoryId) void selectCategory(categoryId);
-                  else setRefreshKey((key) => key + 1);
+                  else refreshChannel();
                 }}
               >
                 重试
@@ -559,7 +533,7 @@ export default function VideoHomePage() {
               <div className="space-y-5">
                 {featured.length > 0 && (
                   <div
-                    className="flex snap-x snap-mandatory gap-3 overflow-x-auto"
+                    className="flex gap-3 overflow-x-auto !overscroll-y-auto"
                     aria-label="频道推荐"
                   >
                     {featured.map((video, index) => (
@@ -567,7 +541,7 @@ export default function VideoHomePage() {
                         type="button"
                         key={`${index}-${video.id}`}
                         onClick={() => openVideo(video)}
-                        className={`relative aspect-video max-h-80 flex-none snap-start overflow-hidden rounded-[18px] bg-zinc-200 text-left ${featured.length > 1 ? "w-[92%] sm:w-[74%]" : "w-full"}`}
+                        className={`relative aspect-video max-h-80 flex-none overflow-hidden rounded-[18px] bg-zinc-200 text-left ${featured.length > 1 ? "w-[92%] sm:w-[74%]" : "w-full"}`}
                       >
                         <AcfanImage
                           src={video.banner || video.cover}
@@ -592,7 +566,7 @@ export default function VideoHomePage() {
           ) : (
             <div className="space-y-3">
               {categories.length > 0 ? (
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                <div className="flex gap-1.5 overflow-x-auto !overscroll-y-auto pb-0.5">
                   {categories.map((category) => (
                     <button
                       key={category.id}
@@ -639,7 +613,7 @@ export default function VideoHomePage() {
         </>
       )}
 
-      <AcfanLoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onLoggedIn={onLoggedIn} />
+
     </div>
   );
 }

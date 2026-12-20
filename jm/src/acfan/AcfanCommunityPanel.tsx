@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Plus, RefreshCw, Send, X } from "lucide-react";
+import { Heart, MessageCircle, Plus, RefreshCw, Search, Send, X } from "lucide-react";
 
 import EmptyState from "../components/EmptyState";
 import Loading from "../components/Loading";
 import AcfanImage from "./AcfanImage";
 import { acfanRequest } from "./client";
+import { COMMUNITY_PAGE_SIZE, matchingPosts, searchAcfanPosts } from "./search";
 import { normalizePosts, normalizeTopics, type AcfanPost } from "./mappers";
 
 type Props = {
@@ -33,6 +34,11 @@ export default function AcfanCommunityPanel(props: Props) {
   const [scope, setScope] = useState<(typeof SCOPES)[number]["id"]>("publicFeed");
   const [sort, setSort] = useState<(typeof SORTS)[number]["id"]>(1);
   const [posts, setPosts] = useState<AcfanPost[]>([]);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [localOnly, setLocalOnly] = useState(false);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const feed = useRef<AcfanPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -47,30 +53,43 @@ export default function AcfanCommunityPanel(props: Props) {
   const loadPage = useCallback(
     async (page: number, append: boolean) => {
       const seq = ++requestSeq.current;
-      if (scope === "following" && !props.account.loggedIn) {
+      setError("");
+      if (!append) {
+        setLoadingMore(false);
+        setLocalOnly(false);
+        setNextPage(null);
+      }
+      if (!query && scope === "following" && !props.account.loggedIn) {
         setPosts([]);
         setLoading(false);
         return;
       }
       if (append) setLoadingMore(true);
       else setLoading(true);
-      setError("");
       try {
-        const payload = await acfanRequest(
-          scope === "following"
-            ? "community/dynamic/dynamicAttentionList"
-            : "community/dynamic/list",
-          { query: { page, pageSize: 10, loadType: sort } },
-        );
+        const result = query
+          ? await searchAcfanPosts(query, page)
+          : await acfanRequest(
+              scope === "following" ? "community/dynamic/dynamicAttentionList" : "community/dynamic/list",
+              { query: { page, pageSize: COMMUNITY_PAGE_SIZE, loadType: sort } },
+            ).then((payload) => {
+              const items = normalizePosts(payload.value, payload);
+              return { items, more: items.length >= COMMUNITY_PAGE_SIZE };
+            });
         if (seq !== requestSeq.current) return;
-        const items = normalizePosts(payload.value, {
-          domain: payload.domain,
-          authImageCdn: payload.authImageCdn,
-        });
-        setPosts((previous) => (append ? [...previous, ...items] : items));
-        setLoadingMore(false);
+        const merge = (previous: AcfanPost[]) => Array.from(new Map(
+          (append ? [...previous, ...result.items] : result.items).map((post) => [post.id, post]),
+        ).values());
+        if (!query) feed.current = merge(feed.current);
+        setPosts(merge);
+        setNextPage(result.more ? page + 1 : null);
       } catch (e) {
         if (seq !== requestSeq.current) return;
+        if (query && !append && feed.current.length) {
+          setPosts(matchingPosts(feed.current, query));
+          setLocalOnly(true);
+          return;
+        }
         setError(errorText(e));
       } finally {
         if (seq === requestSeq.current) {
@@ -79,16 +98,22 @@ export default function AcfanCommunityPanel(props: Props) {
         }
       }
     },
-    [scope, sort, props.account.loggedIn],
+    [scope, sort, props.account.loggedIn, query],
   );
 
   useEffect(() => {
     setPosts([]);
     void loadPage(1, false);
+    return () => { requestSeq.current++; };
   }, [loadPage, refreshKey]);
 
   const refresh = () => {
     setRefreshKey((value) => value + 1);
+  };
+
+  const clearSearch = () => {
+    setDraft("");
+    setQuery("");
   };
 
   const toggleLike = async (post: AcfanPost) => {
@@ -166,7 +191,25 @@ export default function AcfanCommunityPanel(props: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <form role="search" aria-label="社区搜索" className="flex h-14 items-center gap-1 rounded-full bg-zinc-50 px-2 focus-within:ring-2 focus-within:ring-accent/50"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const word = draft.trim();
+          if (word === query) refresh();
+          else setQuery(word);
+          event.currentTarget.querySelector("input")?.blur();
+        }}>
+        <button type="submit" aria-label="搜索动态" className="grid size-11 shrink-0 place-items-center rounded-full text-accent active:bg-accent/10"><Search size={21} /></button>
+        <input aria-label="社区关键词" enterKeyHint="search" placeholder="搜索社区动态" value={draft}
+          onChange={(event) => setDraft(event.target.value)} className="min-w-0 flex-1 bg-transparent text-base text-zinc-900 outline-none" />
+        {(draft || query) && <button type="button" onClick={clearSearch} aria-label="清除搜索" className="grid size-11 shrink-0 place-items-center rounded-full text-zinc-600 active:bg-zinc-200"><X size={20} /></button>}
+      </form>
+      {query ? (
+        <div className="flex items-center gap-3 px-2 text-sm text-zinc-700" role="status">
+          <span className="min-w-0 flex-1 break-words">{localOnly ? "在线搜索失败，仅在已加载动态中查找" : "社区搜索"} · “{query}”</span>
+          <button type="button" onClick={refresh} disabled={loading} className="h-10 shrink-0 rounded-full bg-accent/10 px-4 font-medium text-accent">{localOnly || error ? "重试" : "刷新"}</button>
+        </div>
+      ) : <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex rounded-full bg-surface p-1">
           {SCOPES.map((item) => (
             <button
@@ -208,9 +251,9 @@ export default function AcfanCommunityPanel(props: Props) {
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
-      </div>
+      </div>}
 
-      {props.account.loggedIn && (
+      {props.account.loggedIn && !query && (
         <div className="flex items-center justify-between gap-2 border-t border-zinc-200/60 pt-3">
           <span className="truncate text-sm text-zinc-600">{props.account.account || "当前账号"}</span>
           <button type="button" onClick={openComposer}
@@ -220,7 +263,7 @@ export default function AcfanCommunityPanel(props: Props) {
         </div>
       )}
 
-      {composerOpen ? (
+      {composerOpen && !query ? (
         <div className="rounded-[18px] bg-surface p-4">
           <div className="flex items-center justify-between">
             <div className="text-sm font-medium">发布动态</div>
@@ -276,7 +319,7 @@ export default function AcfanCommunityPanel(props: Props) {
 
       {loading ? (
         <Loading className="min-h-[30vh]" label="正在加载社区" />
-      ) : scope === "following" && !props.account.loggedIn ? (
+      ) : !query && scope === "following" && !props.account.loggedIn ? (
         <EmptyState
           title="登录后查看关注动态"
           description="关注动态需要登录 AcFan 账号。"
@@ -290,6 +333,8 @@ export default function AcfanCommunityPanel(props: Props) {
             </button>
           }
         />
+      ) : posts.length === 0 && error ? null : posts.length === 0 && query ? (
+        <EmptyState title={localOnly ? "本地暂无匹配动态" : "没有匹配的动态"} description="换个关键词，或清除搜索返回社区。" />
       ) : posts.length === 0 ? (
         <EmptyState title="暂时没有动态" description="下拉或点击刷新再试试。" />
       ) : (
@@ -400,14 +445,14 @@ export default function AcfanCommunityPanel(props: Props) {
               </div>
             </article>
           ))}
-          <button
+          {nextPage !== null && <button
             type="button"
             disabled={loadingMore}
-            onClick={() => void loadPage(Math.floor(posts.length / 10) + 1, true)}
+            onClick={() => void loadPage(nextPage, true)}
             className="h-10 w-full rounded-pill border border-zinc-300 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
           >
             {loadingMore ? "加载中…" : "加载更多"}
-          </button>
+          </button>}
         </div>
       )}
     </div>

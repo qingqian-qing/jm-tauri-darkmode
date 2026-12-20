@@ -4,6 +4,29 @@ const KEY_READ_MAX_CONCURRENCY = "jm_read_max_concurrency";
 const KEY_CONTINUOUS_READING = "jm_continuous_reading";
 const KEY_READ_VOLUME_KEYS = "jm_read_volume_keys";
 const KEY_READ_IMMERSIVE = "jm_read_immersive";
+const KEY_READ_AWAKE = "jm_read_awake";
+const KEY_PAGE_STEP = "jm_read_page_step";
+
+export function getReadAwake(): boolean {
+  try { return localStorage.getItem(KEY_READ_AWAKE) !== "0"; } catch { return true; }
+}
+
+export function getPageStep(): number {
+  try {
+    const value = Number(localStorage.getItem(KEY_PAGE_STEP));
+    return value >= 50 && value <= 100 ? value : 86;
+  } catch { return 86; }
+}
+
+export function setReadAwake(value: boolean) {
+  localStorage.setItem(KEY_READ_AWAKE, value ? "1" : "0");
+  window.dispatchEvent(new Event("jm:settings"));
+}
+
+export function setPageStep(value: number) {
+  localStorage.setItem(KEY_PAGE_STEP, String(value));
+  window.dispatchEvent(new Event("jm:settings"));
+}
 
 export const DEFAULT_WHEEL_MULTIPLIER = 2.2;
 export const MIN_WHEEL_MULTIPLIER = 1;

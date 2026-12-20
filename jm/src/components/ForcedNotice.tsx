@@ -73,20 +73,12 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
       aria-labelledby="jm-notice-title"
       className="safe-area-x relative flex h-[100dvh] w-full flex-col overflow-hidden bg-zinc-100 text-zinc-900"
     >
-      <header className="safe-area-top mx-auto w-full max-w-md shrink-0 px-5 pb-2">
-        <div className="mb-4 mt-3 flex items-center gap-3">
-          <img src="/favicon.png" alt="" className="size-12 rounded-2xl" />
-          <span className="text-2xl font-bold tracking-tight">jmA</span>
-        </div>
-        <h1 id="jm-notice-title" className="mt-1.5 text-xl font-semibold tracking-tight">
-          使用须知与开源致谢
-        </h1>
-        <p className="mt-2 text-[13px] leading-5 text-zinc-600">
-          请先阅读以下说明，倒计时结束后即可进入。
-        </p>
-      </header>
-
-      <div className="relative mx-auto min-h-0 w-full max-w-md flex-1 overflow-y-auto px-5 py-2">
+      <div className="safe-area-top relative mx-auto min-h-0 w-full max-w-md flex-1 overflow-y-auto px-5 pb-4">
+        <header className="pb-5 pt-7">
+          <img src="/favicon.png" alt="" className="mb-5 size-16 rounded-[22px]" />
+          <h1 id="jm-notice-title" className="text-3xl font-semibold tracking-tight">欢迎使用 jmA</h1>
+          <p className="mt-2 text-sm text-zinc-600">开始之前，请阅读使用须知。</p>
+        </header>
         <RepoRow name="在 GitHub 查看 jmA 源码" author="qingqian-qing" role="GPL-3.0"
           url="https://github.com/qingqian-qing/jm-tauri-darkmode" />
         <section className="mt-3 rounded-2xl bg-surface p-4">
@@ -102,7 +94,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
               本应用不是官方客户端，与禁漫官方及下列开源项目作者均无关联。
             </NoticeItem>
             <NoticeItem>
-              内容来自第三方站点，本应用本身不存储、不传播漫画内容；所有版权归原作者及权利人所有。
+              内容来自第三方站点，版权归原权利人。阅读缓存、观看记录和下载可能保存在本机。
             </NoticeItem>
             <NoticeItem>
               第三方接口可能随时变更，应用不保证长期可用。请遵守所在地区法律法规，未成年人请勿使用。
@@ -110,11 +102,11 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
           </ul>
         </section>
 
-        <section className="mt-3 rounded-2xl bg-surface p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold">
+        <details className="mt-3 rounded-2xl bg-surface p-4">
+          <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
             <Code2 className="h-4 w-4 text-accent" />
-            用到的仓库与致谢
-          </div>
+            开源致谢 · 点击展开
+          </summary>
           <div className="mt-3 space-y-2">
             <RepoRow
               name="hect0x7/JMComic-Crawler-Python"
@@ -162,7 +154,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
           <p className="mt-3 text-[11.5px] leading-4 text-zinc-500">
             以上链接可查看对应项目的源码与许可。
           </p>
-        </section>
+        </details>
       </div>
 
       <footer className="safe-area-bottom safe-area-x relative shrink-0 border-t border-zinc-200 bg-zinc-100/95 backdrop-blur">
@@ -170,7 +162,7 @@ export default function ForcedNotice(props: { onAccept: () => void }) {
           <div className="flex items-center justify-between text-xs text-zinc-600">
             <span className="flex items-center gap-1.5">
               <Clock3 className="h-3.5 w-3.5" />
-              强制阅读倒计时
+              阅读倒计时
             </span>
             <span className="font-semibold tabular-nums text-accent" aria-live="polite">
               {ready ? "已完成" : `${remaining} 秒`}

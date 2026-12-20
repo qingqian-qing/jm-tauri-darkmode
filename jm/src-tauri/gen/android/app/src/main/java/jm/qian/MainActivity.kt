@@ -165,13 +165,15 @@ class MainActivity : TauriActivity() {
 
   inner class ShellBridge {
     @JavascriptInterface
-    fun openVideo(id: Int, url: String, proxy: String, title: String) {
+    fun openVideo(id: Int, url: String, proxy: String, title: String, options: String) {
       runOnUiThread {
         if (isFinishing || isDestroyed) return@runOnUiThread
         playback?.release()
         playback = null
         try {
-          val session = AcfanPlayback(this@MainActivity, id, ::setImmersive) { message ->
+          val session = AcfanPlayback(this@MainActivity, id, ::setImmersive, { episode, fullscreen ->
+            notifyJs("window.__jmVideoEpisode?.($id, ${org.json.JSONObject.quote(episode)}, $fullscreen)")
+          }) { message ->
             if (playback?.id == id) {
               playback?.release()
               playback = null
@@ -179,7 +181,7 @@ class MainActivity : TauriActivity() {
             }
           }
           playback = session
-          session.start(url, proxy, title)
+          session.start(url, proxy, title, org.json.JSONObject(options))
         } catch (e: Exception) {
           playback?.release()
           playback = null
@@ -407,6 +409,25 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    @JavascriptInterface
+    fun openDownload(path: String): Boolean {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !path.startsWith("Download/JM/")) return false
+      val name = path.removePrefix("Download/JM/")
+      if (name != sanitizeDownloadName(name) || name.substringAfterLast('.').lowercase() !in setOf("mp4", "ts")) return false
+      val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+      return try {
+        val uri = contentResolver.query(collection, arrayOf("_id"),
+          "relative_path = ? AND _display_name = ? AND mime_type LIKE 'video/%' AND is_pending = 0",
+          arrayOf("Download/JM/", name), "_id DESC")?.use { cursor ->
+          if (!cursor.moveToFirst()) return false
+          android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+        } ?: return false
+        startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        true
+      } catch (_: Exception) { false }
+    }
+
     private fun sanitizeDownloadName(fileName: String): String =
       fileName
         .replace('/', '_')
@@ -434,7 +455,10 @@ class MainActivity : TauriActivity() {
               put(MediaStore.MediaColumns.IS_PENDING, 0)
             }
             resolver.update(uri, finished, null, null)
-            "Download/JM/$safeName"
+            val actualName = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+              if (it.moveToFirst()) it.getString(0) else null
+            } ?: safeName
+            "Download/JM/$actualName"
           } catch (e: Exception) {
             resolver.delete(uri, null, null)
             Log.w(TAG, "saveToDownloads failed: $e")

@@ -19,8 +19,8 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** Mirrors `--jm-zinc-100` in index.css. */
 const WINDOW_BACKGROUND: Record<ResolvedTheme, string> = {
-  light: "#f5f5f7",
-  dark: "#141414",
+  light: "#f8f6fc",
+  dark: "#141219",
 };
 
 export function isThemeMode(value: unknown): value is ThemeMode {

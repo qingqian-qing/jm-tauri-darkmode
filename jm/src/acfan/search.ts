@@ -1,5 +1,30 @@
 import { acfanRequest } from "./client";
-import { normalizeVideoList, type AcfanVideo } from "./mappers";
+import { normalizePosts, normalizeVideoList, type AcfanPost, type AcfanVideo } from "./mappers";
+
+export const COMMUNITY_PAGE_SIZE = 10;
+
+export function matchingPosts(posts: AcfanPost[], keyword: string) {
+  const words = keyword.toLowerCase().replace(/^#/, "").trim().split(/\s+/);
+  return posts.filter((post) => {
+    const text = [post.content, post.author, post.video?.title, ...post.topics.map((topic) => topic.name)]
+      .join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+export async function searchAcfanPosts(searchWord: string, page: number) {
+  const payload = await acfanRequest("search/keyWordV2", {
+    query: { page, pageSize: COMMUNITY_PAGE_SIZE, searchWord, searchType: 3 },
+  });
+  const result = payload.value as { dynamicList?: unknown; hasNext?: boolean } | null;
+  if (!Array.isArray(result?.dynamicList)) throw new Error("动态搜索暂不可用");
+  // The service fills empty searches with unrelated recommendations.
+  const items = matchingPosts(normalizePosts(result.dynamicList, payload), searchWord);
+  return {
+    items,
+    more: items.length > 0 && (result.hasNext ?? result.dynamicList.length >= COMMUNITY_PAGE_SIZE),
+  };
+}
 
 export function uniqueVideos(items: AcfanVideo[]): AcfanVideo[] {
   return Array.from(new Map(items.map((item) => [item.id, item])).values());

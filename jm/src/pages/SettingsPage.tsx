@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
 import type { Session } from "../auth/session";
+import { getPlayerPrefs, savePlayerPrefs, type PlayerPrefs } from "../settings/player";
 import { refreshCachedAlbums } from "../cache/cachedAlbums";
 import {
   DEFAULT_WHEEL_MULTIPLIER,
@@ -13,6 +14,10 @@ import {
   getReadVolumeKeys,
   getReadWheelMultiplier,
   getReadImageScale,
+  getReadAwake,
+  getPageStep,
+  setReadAwake,
+  setPageStep,
   MAX_READ_MAX_CONCURRENCY,
   MAX_WHEEL_MULTIPLIER,
   MAX_READ_IMG_SCALE,
@@ -127,8 +132,26 @@ function buildChannelFromVersion(version: string) {
   return tag.startsWith("jm-") ? "release" : "dev";
 }
 
+const fitLabels = { fit: "完整显示", zoom: "等比裁切", fill: "拉伸铺满" };
+const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+function Toggle(props: { title: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 text-sm font-medium">
+    {props.title}
+    <input type="checkbox" role="switch" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)}
+      className="h-6 w-11 flex-none cursor-pointer appearance-none rounded-full bg-zinc-300 p-0.5 transition-colors before:block before:size-5 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-accent checked:before:translate-x-5 checked:before:bg-accent-fg" />
+  </label>;
+}
+
 export default function SettingsPage(props: { session: Session; onLogout: () => void }) {
   const { showToast } = useToast();
+  const [player, setPlayer] = useState(getPlayerPrefs);
+  const [awake, setAwake] = useState(getReadAwake);
+  const [step, setStep] = useState(getPageStep);
+  const persist = (write: () => void) => {
+    try { write(); } catch { showToast({ ok: false, text: "设置保存失败，请检查本地存储。" }); }
+  };
+  const changePlayer = (options: Partial<PlayerPrefs>) => persist(() => setPlayer(savePlayerPrefs(options)));
   const [wheelMultiplier, setWheelMultiplier] = useState(() => getReadWheelMultiplier());
   const [imageScale, setImageScale] = useState(() => getReadImageScale());
   const [readConcurrency, setReadConcurrency] = useState(() => getReadMaxConcurrency());
@@ -575,7 +598,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         )}
       </div>
       {!category && (
-        <SettingsIndex user={props.session.user} onLogout={() => setConfirmation("logout")}
+        <SettingsIndex session={props.session} onLogin={props.onLogout} onLogout={() => setConfirmation("logout")}
           onSelect={(section) => {
             previousScroll.current = window.scrollY;
             setCategory(section);
@@ -584,6 +607,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           summaries={{
             appearance: `${THEME_OPTIONS.find((item) => item.mode === themeMode)?.label} · ${ACCENTS.find((item) => item.key === accent)?.label}`,
             reader: `${continuousReading ? "连续阅读" : "单章阅读"} · 图片 ${Math.round(imageScale * 100)}%`,
+            player: `${player.speed}× · ${fitLabels[player.resizeMode]} · ${player.autoPlay ? "自动播放" : "手动播放"}`,
             network: `${savedProxy === null ? "应用代理" : savedProxy ? "代理已启用" : "代理未启用"} · JM 域名测速`,
             storage: cacheStats ? `${formatBytes(cacheStats.totalBytes)} · ${cacheStats.totalComics} 部漫画` : "阅读缓存 · 阅读进度导入与导出",
             about: updateInfo?.hasUpdate ? `发现新版本 ${updateInfo.latestTag ?? ""}` : appVersion || "版本信息",
@@ -659,6 +683,44 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           </div>
         </div>
       )}
+      {category === "player" && (
+        <>
+          <section className="space-y-2 rounded-[24px] bg-surface p-4">
+            <h2 className="text-sm font-semibold text-accent">播放偏好</h2>
+            <Toggle title="打开视频时自动播放" checked={player.autoPlay} onChange={(autoPlay) => changePlayer({ autoPlay })} />
+            <Toggle title="记住播放进度" checked={player.rememberProgress} onChange={(rememberProgress) => changePlayer({ rememberProgress })} />
+            <label className="flex min-h-12 items-center justify-between text-sm font-medium">默认倍速
+              <select className="rounded-full bg-accent/10 px-4 py-3 text-accent" value={player.speed} onChange={(e) => changePlayer({ speed: Number(e.target.value) })}>
+                {speeds.map((n) => <option value={n} key={n}>{n}×</option>)}
+              </select>
+            </label>
+            <fieldset className="pt-2">
+              <legend className="text-sm font-medium">画面比例</legend>
+              <div className="flex gap-1 rounded-full bg-accent/10 p-1">
+                {(Object.keys(fitLabels) as PlayerPrefs["resizeMode"][]).map((resizeMode) => (
+                  <button type="button" key={resizeMode} aria-pressed={player.resizeMode === resizeMode}
+                    className="min-h-10 flex-1 rounded-full text-xs font-medium aria-pressed:bg-accent aria-pressed:text-accent-fg"
+                    onClick={() => changePlayer({ resizeMode })}>{fitLabels[resizeMode]}</button>
+                ))}
+              </div>
+            </fieldset>
+          </section>
+          <section className="space-y-3 rounded-[24px] bg-surface p-4">
+            <Toggle title="播放器手势" checked={player.gestures} onChange={(gestures) => changePlayer({ gestures })} />
+            {player.gestures && <>
+              <label className="flex min-h-12 items-center justify-between text-sm font-medium">长按倍速
+                <select className="rounded-full bg-accent/10 px-4 py-3 text-accent" value={player.longPressSpeed} onChange={(e) => changePlayer({ longPressSpeed: Number(e.currentTarget.value) })}>
+                  {speeds.map((n) => <option value={n} key={n}>{n}×</option>)}
+                </select>
+              </label>
+              <label className="block text-sm font-medium">双击快进 / 快退 · {player.doubleTapSeek} 秒
+                <input type="range" aria-label="双击秒数" min={5} max={60} step={5} value={player.doubleTapSeek} className="mt-2 h-8 w-full accent-accent"
+                  onChange={(event) => changePlayer({ doubleTapSeek: Number(event.currentTarget.value) })} />
+              </label>
+            </>}
+          </section>
+        </>
+      )}
       {category === "reader" && (
         <>
           {/* Android only — both switches drive the native shell, so they are not
@@ -666,6 +728,10 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           {hasAndroidShell() ? (
             <div className="rounded-[18px] bg-surface p-4">
               <div className="mb-3 text-sm font-medium text-zinc-900">阅读体验（Android）</div>
+              <Toggle title="阅读时屏幕常亮" checked={awake} onChange={(enabled) => persist(() => {
+                setReadAwake(enabled);
+                setAwake(enabled);
+              })} />
 
               <div className="space-y-3">
                 <label className="flex cursor-pointer items-center justify-between gap-3 py-2">
@@ -705,6 +771,14 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                     className="h-6 w-11 flex-none cursor-pointer appearance-none rounded-full bg-zinc-300 p-0.5 transition-colors before:block before:h-5 before:w-5 before:rounded-full before:bg-surface before:shadow before:transition-transform checked:bg-accent checked:before:translate-x-5 checked:before:bg-accent-fg"
                   />
                 </label>
+                {readVolumeKeys && <label className="block text-sm">单次翻页距离 · 屏幕高度的 {step}%
+                  <input type="range" aria-label="翻页距离" min={50} max={100} step={1} value={step} className="mt-2 h-8 w-full accent-accent"
+                    onChange={(event) => persist(() => {
+                      const next = Number(event.currentTarget.value);
+                      setPageStep(next);
+                      setStep(next);
+                    })} />
+                </label>}
               </div>
             </div>
           ) : null}

@@ -15,12 +15,12 @@ export type AccentKey = "default" | "blue" | "purple" | "cyan" | "green" | "ambe
 const KEY_ACCENT = "jm_accent";
 const ACCENT_EVENT = "jm:accent";
 
-export const DEFAULT_ACCENT: AccentKey = "blue";
+export const DEFAULT_ACCENT: AccentKey = "purple";
 
 /** `swatch` is only used to paint the picker dots. */
 export const ACCENTS: { key: AccentKey; label: string; swatch: string }[] = [
   { key: "blue", label: "蓝", swatch: "#2563eb" },
-  { key: "purple", label: "紫", swatch: "#7c3aed" },
+  { key: "purple", label: "藤紫", swatch: "#67558e" },
   { key: "cyan", label: "青", swatch: "#0e7490" },
   { key: "green", label: "绿", swatch: "#166534" },
   { key: "amber", label: "橙", swatch: "#b45309" },

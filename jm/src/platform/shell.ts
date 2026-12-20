@@ -16,7 +16,8 @@
  */
 
 type ShellBridge = {
-  openVideo?: (id: number, url: string, proxy: string, title: string) => void;
+  openVideo?: (id: number, url: string, proxy: string, title: string, options: string) => void;
+  openDownload?: (path: string) => boolean;
   positionVideo?: (id: number, x: number, y: number, w: number, h: number) => void;
   closeVideo?: (id: number) => void;
   setImmersive?: (enabled: boolean) => void;

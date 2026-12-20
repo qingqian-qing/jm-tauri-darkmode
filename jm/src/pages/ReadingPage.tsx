@@ -25,6 +25,8 @@ import {
   DEFAULT_READ_IMG_SCALE,
   getContinuousReading,
   getReadImageScale,
+  getReadAwake,
+  getPageStep,
   getReadImmersive,
   getReadMaxConcurrency,
   getReadVolumeKeys,
@@ -1363,6 +1365,7 @@ export default function ReadingPage(props: {
   const pendingScrollChapterRef = useRef<string | null>(null);
   const [headerVisible, setHeaderVisible] = useState(false);
   const [volumeKeys, setVolumeKeys] = useState(() => getReadVolumeKeys());
+  const [awake, setAwake] = useState(getReadAwake);
   const [immersive, setImmersiveState] = useState(() => getReadImmersive());
   const [albumMeta, setAlbumMeta] = useState<{ title: string; author: string } | null>(null);
   const { showToast } = useToast();
@@ -1689,9 +1692,9 @@ export default function ReadingPage(props: {
    * bars come back on the way out, and an edge swipe reveals them transiently.
    */
   useEffect(() => {
-    setKeepScreenOn(true);
+    setKeepScreenOn(awake);
     return () => setKeepScreenOn(false);
-  }, []);
+  }, [awake]);
 
   useEffect(() => {
     if (!immersive) return;
@@ -1727,6 +1730,7 @@ export default function ReadingPage(props: {
     () =>
       subscribeSettings(() => {
         setVolumeKeys(getReadVolumeKeys());
+        setAwake(getReadAwake());
         setImmersiveState(getReadImmersive());
       }),
     [],
@@ -1739,7 +1743,7 @@ export default function ReadingPage(props: {
     }
     setVolumeKeyPaging((delta) => {
       if (leavingRef.current) return;
-      const step = Math.max(240, Math.round(window.innerHeight * 0.86));
+      const step = Math.round(window.innerHeight * getPageStep() / 100);
       window.scrollBy({ top: delta * step, left: 0, behavior: "smooth" });
     });
     return () => setVolumeKeyPaging(null);

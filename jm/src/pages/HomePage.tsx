@@ -176,8 +176,6 @@ export default function HomePage(props: {
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
 }) {
-  const [promote, setPromote] = useState<unknown[] | null>(null);
-  const [promoteError, setPromoteError] = useState<string>("");
   const [expanded, setExpanded] = useState(false);
   // Survives opening a comic and coming back — and an Android process kill.
   const [homeFilter, setHomeFilter] = useState<string>(() => readStorage("jm_home_filter") ?? "全部");
@@ -204,7 +202,7 @@ export default function HomePage(props: {
     {
       fallbackData: latestFallback,
       keepPreviousData: true,
-      revalidateOnMount: true,
+      dedupingInterval: 60_000,
       revalidateOnFocus: false,
       onSuccess: (data) => {
         saveLatestFallback(props.session.user.uid, data);
@@ -217,44 +215,21 @@ export default function HomePage(props: {
     },
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      setPromoteError("");
-      setPromote(null);
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const promoteRaw = await invoke<unknown>("api_promote", {
-          page: "0",
-          cookies: props.session.cookies,
-        });
-
-        if (cancelled) return;
-        if (Array.isArray(promoteRaw)) {
-          setPromote(promoteRaw);
-        } else if (promoteRaw && typeof promoteRaw === "object") {
-          const blocks = Object.values(promoteRaw as Record<string, unknown>);
-          setPromote(blocks);
-        } else {
-          setPromote([]);
-        }
-      } catch (e) {
-        if (cancelled) return;
-        if (isAuthExpiredError(e)) {
-          props.onAuthExpired();
-          return;
-        }
-        const msg = e instanceof Error ? e.message : String(e);
-        setPromoteError(msg);
-        setPromote([]);
-      }
-    };
-
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [props.onAuthExpired, props.session.cookies]);
+  const { data: promote = null, error: promoteFailure, mutate: refreshPromote } = useSWR(
+    ["home-promote", props.session.cookies],
+    async ([, cookies]) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const raw = await invoke<unknown>("api_promote", { page: "0", cookies });
+      return raw && typeof raw === "object" ? Object.values(raw) as unknown[] : [];
+    },
+    {
+      dedupingInterval: 60_000,
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+      onError: (error) => { if (isAuthExpiredError(error)) props.onAuthExpired(); },
+    },
+  );
+  const promoteError = promoteFailure ? String(promoteFailure) : "";
 
   const latest = useMemo(
     () => (latestRaw === undefined ? null : extractList(latestRaw).filter(isRecord)),
@@ -300,13 +275,13 @@ export default function HomePage(props: {
           <span className="truncate">搜索漫画、作者或车号</span>
         </Link>
         <button type="button" aria-label="刷新最新更新" title="刷新最新更新"
-          onClick={() => void refreshLatest()} disabled={latestValidating}
+          onClick={() => void Promise.allSettled([refreshLatest(), refreshPromote()])} disabled={latestValidating}
           className="grid size-11 flex-none place-items-center rounded-full bg-surface text-zinc-700 hover:bg-zinc-200 disabled:opacity-60">
           <RefreshCw className={`h-[18px] w-[18px] ${latestValidating ? "animate-spin" : ""}`} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="flex items-center gap-3 overflow-x-auto" role="group" aria-label="漫画分类">
+      <div className="flex items-center gap-1 overflow-x-auto !overscroll-y-auto" role="group" aria-label="漫画分类">
         {HOME_FILTERS.map((name) => (
           <button
             key={name}
@@ -321,17 +296,17 @@ export default function HomePage(props: {
       </div>
 
       {picks.length > 0 && homeFilter === "全部" && (
-        <section aria-label="编辑推荐" className="space-y-2">
+        <section aria-label="编辑推荐" className="space-y-2 rounded-3xl bg-accent/5 p-3">
           <h2 className="text-lg font-semibold">
             <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
-              className="flex min-h-10 items-center gap-1">
+              className="flex min-h-10 w-full items-center justify-between gap-1">
               编辑推荐 <ChevronRight className={`size-4 text-zinc-500 transition-transform ${expanded ? "rotate-90" : ""}`} aria-hidden="true" />
             </button>
           </h2>
-          <div className={expanded ? "grid grid-cols-3 gap-3 sm:grid-cols-5" : "flex snap-x gap-3 overflow-x-auto"}>
+          <div className={expanded ? "grid grid-cols-3 gap-3 sm:grid-cols-5" : "flex gap-3 overflow-x-auto !overscroll-y-auto"}>
             {picks.map((card) => (
               <button key={card.aid} type="button" onClick={() => props.onOpenComic(card.aid)}
-                className={`min-w-0 space-y-2 text-left ${expanded ? "" : "w-[29%] max-w-36 flex-none snap-start"}`}>
+                className={`min-w-0 space-y-2 text-left ${expanded ? "" : "w-[30%] max-w-36 flex-none"}`}>
                 <div className="aspect-[3/4] overflow-hidden rounded-[14px] bg-zinc-200">
                   <CoverImage src={card.cover} aid={card.aid} alt="" className="h-full w-full object-cover" />
                 </div>
@@ -341,8 +316,8 @@ export default function HomePage(props: {
           </div>
         </section>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold" title={`${visibleCards.length}/${latestCards.length}`}>最近更新</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <h2 className="text-lg font-semibold" title={`${visibleCards.length}/${latestCards.length}`}>{homeFilter === "全部" ? "最近更新" : homeFilter}<span className="ml-2 text-xs font-medium tabular-nums text-accent">{latest && visibleCards.length}</span></h2>
         <ListViewToggle value={viewMode} onChange={setViewMode} />
       </div>
 
@@ -381,7 +356,7 @@ export default function HomePage(props: {
       ) : (
         <>
         {viewMode === "card" ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {visibleCards.map((item, idx) => (
               <div key={`${item.aid}-${idx}`} className="flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl bg-surface pb-3">
                 <button

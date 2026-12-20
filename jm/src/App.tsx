@@ -13,6 +13,7 @@ import type { LoginResult, Session } from "./auth/session";
 import { clearSession, isAccountSession, isUsableSession, loadSession, saveSession } from "./auth/session";
 import Loading from "./components/Loading";
 import SideNav from "./components/SideNav";
+import UpdateBanner from "./components/UpdateBanner";
 import StartupSplash from "./components/StartupSplash";
 import ForcedNotice from "./components/ForcedNotice";
 import { ToastProvider, useToast } from "./components/Toast";
@@ -24,6 +25,7 @@ import { decodeUtf8Base64 } from "./utils/utf8Base64";
 const ComicDetailPage = lazy(() => import("./pages/ComicDetailPage"));
 const ReadingPage = lazy(() => import("./pages/ReadingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
+const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const VideoDetailPage = lazy(() => import("./pages/VideoDetailPage"));
 const CommunityPostPage = lazy(() => import("./pages/CommunityPostPage"));
@@ -31,7 +33,7 @@ const SourceHomePage = lazy(() => import("./pages/SourceHomePage"));
 const UnifiedSearchPage = lazy(() => import("./pages/UnifiedSearchPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 
-type HomeSub = "home" | "search" | "community" | "settings";
+type HomeSub = "home" | "search" | "community" | "library" | "settings";
 
 type ReadingState = {
   work?: ReadingWork;
@@ -58,6 +60,7 @@ function buildReadingPath(aid: string, chapterId: string, chapterTitle?: string)
 function normalizeHomeSub(value?: string): HomeSub {
   switch (value) {
     case "search":
+    case "library":
     case "community":
     case "settings":
       return value;
@@ -67,6 +70,7 @@ function normalizeHomeSub(value?: string): HomeSub {
 }
 
 function homeTitle(sub: HomeSub) {
+  if (sub === "library") return "书架";
   switch (sub) {
     case "search":
       return "搜索";
@@ -233,7 +237,7 @@ function HomeLayout(props: {
             </div>
           </div>
 
-          <div className="min-w-0">
+          <div key={activeSub} className="jm-screen min-w-0">
             <Suspense fallback={<Loading className="min-h-[45vh]" label="正在打开页面" />}>
               <Routes>
                 <Route
@@ -254,6 +258,7 @@ function HomeLayout(props: {
                     />
                   }
                 />
+                <Route path="library" element={<LibraryPage session={props.session} onAuthExpired={props.onAuthExpired} />} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route
                   path="settings"
@@ -267,6 +272,7 @@ function HomeLayout(props: {
         </div>
       </div>
 
+      <UpdateBanner />
       <div className="md:hidden">
         <SideNav variant="bottom" />
       </div>

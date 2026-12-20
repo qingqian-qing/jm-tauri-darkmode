@@ -26,7 +26,7 @@ export default function CommunityPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-2xl space-y-4">
       <header className="flex min-h-11 items-center justify-between gap-3 text-zinc-900">
         <h1 className="text-[28px] font-bold tracking-tight">社区</h1>
         {account.loggedIn ? (
@@ -53,7 +53,7 @@ export default function CommunityPage() {
           )}
       </header>
       <AcfanCommunityPanel
-        key={refreshKey}
+        key={`${account.account}:${refreshKey}`}
         account={account}
         onRequireLogin={() => setLoginOpen(true)}
         onOpenPost={openPost}

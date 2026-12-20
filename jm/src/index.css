@@ -112,7 +112,7 @@
 }
 
 :root[data-accent="purple"] {
-  --jm-accent: 124 58 237;
+  --jm-accent: 103 85 142;
   --jm-accent-strong: 109 40 217;
   --jm-accent-fg: 255 255 255;
 }
@@ -157,7 +157,7 @@
 }
 
 .dark[data-accent="purple"] {
-  --jm-accent: 167 139 250;
+  --jm-accent: 211 188 255;
   --jm-accent-strong: 196 181 253;
   --jm-accent-fg: 9 9 11;
 }
@@ -258,9 +258,9 @@ body,
   /* An inner scroll area that reaches its end must not hand the gesture to the
      page behind it (Android also draws an overscroll glow that shows through
      the translucent bars). */
-  .overflow-auto,
-  .overflow-y-auto,
-  .overflow-x-auto {
+  .overflow-auto { overscroll-behavior: contain; }
+  .overflow-x-auto { overscroll-behavior-x: contain; }
+  .overflow-y-auto {
     overscroll-behavior: contain;
   }
 
@@ -513,7 +513,7 @@ body,
 .mobile-bottom-nav {
   left: var(--safe-area-left, 0px);
   right: var(--safe-area-right, 0px);
-  bottom: calc(var(--safe-area-bottom, 0px) + 0.5rem);
+  bottom: 0;
 }
 
 /* The bottom bar floats above the page edge, so the reserved space has to
@@ -682,15 +682,19 @@ html[data-shell="android"] select {
   box-shadow: inset 0 0 0 1px rgb(39 39 42);
 }
 
-/* Keep surfaces quiet; the floating controls provide the elevation. */
-.mobile-bottom-nav .glass-nav {
-  background-color: rgb(var(--jm-surface) / .82);
-  box-shadow: inset 0 0 0 1px rgb(var(--jm-zinc-900) / .08), 0 5px 22px rgb(0 0 0 / .12);
-}
-.mobile-bottom-nav a[aria-current="page"] {
-  background: rgb(var(--jm-zinc-900) / .09);
-  color: rgb(var(--jm-zinc-900));
-}
-@media (prefers-reduced-transparency: reduce) {
-  .mobile-bottom-nav .glass-nav { background-color: rgb(var(--jm-surface)); }
+
+:root { --jm-zinc-100: 248 246 252; --jm-zinc-50: 243 240 248; --jm-zinc-900: 32 29 38; }
+:root.dark { --jm-zinc-100: 20 18 25; --jm-surface: 33 31 40; --jm-zinc-50: 43 40 52; --jm-zinc-900: 238 233 244; }
+.mobile-bottom-nav { background:rgb(var(--jm-surface)); padding-bottom:var(--safe-area-bottom); border-top:1px solid rgb(var(--jm-hairline)/.65); }
+.jm-dock { display:flex; padding:7px 6px; background:rgb(var(--jm-accent)/.04); }
+.jm-destination { flex:1; display:grid; justify-items:center; gap:3px; font-size:12px; color:rgb(var(--jm-zinc-600)); }
+.jm-destination span { display:grid; place-items:center; height:32px; width:min(58px,17vw); border-radius:24px; transition:background .22s,transform .22s; }
+.jm-destination[aria-current=page] { color:rgb(var(--jm-accent)); font-weight:600; }
+.jm-destination[aria-current=page] span { background:rgb(var(--jm-accent)/.16); }
+@media (prefers-reduced-motion:no-preference) {
+  .jm-screen { animation: jm-slide-in .24s cubic-bezier(.2,0,0,1); }
+  .jm-destination[aria-current=page] svg { animation:jm-bounce .32s ease-out; }
+  .jm-destination:active span { transform:scale(.86); }
+  @keyframes jm-bounce { 45% { transform:translateY(-2px) rotate(-8deg) scale(1.12); } }
+  @keyframes jm-slide-in { from { opacity:.45; transform:translate3d(12px,0,0); } }
 }

@@ -15,6 +15,7 @@ import {
 
 import { registerBackHandler, setImmersive, setKeepScreenOn, setLandscape, shellBridge } from "../platform/shell";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getPlayerPrefs } from "../settings/player";
 
 type QualityOption = { index: number; label: string };
 
@@ -23,6 +24,9 @@ type AcfanVideoPlayerProps = {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  onAutoRetry?: () => void;
+  episodes?: ReadonlyArray<{ id: string; title: string }>;
+  onSelectEpisode?: (id: string) => void;
   poster?: string;
   title?: string;
   mediaKey?: string;
@@ -43,7 +47,12 @@ function formatTime(seconds: number): string {
 }
 
 let nextSession = 0;
-type VideoWindow = Window & { __jmVideoError?: (id: number, message: string) => void };
+let fullscreenEpisode: { key: string; expires: number } | undefined;
+type VideoWindow = Window & {
+  __jmVideoError?: (id: number, message: string) => void;
+  __jmVideoEpisode?: (id: number, key: string, fullscreen: boolean) => void;
+  __jmVideoScroll?: (id: number, delta: number) => void;
+};
 
 export default function AcfanVideoPlayer(props: AcfanVideoPlayerProps) {
   const shell = shellBridge();
@@ -60,7 +69,10 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
   const { src, loading, error, title, mediaKey } = props;
   const retried = useRef(false);
   const retry = useRef(props.onRetry);
-  retry.current = props.onRetry;
+  retry.current = props.onAutoRetry ?? props.onRetry;
+  const select = useRef(props.onSelectEpisode);
+  select.current = props.onSelectEpisode;
+  const episodes = JSON.stringify(props.onSelectEpisode ? props.episodes?.map(({ id, title }) => ({ id, title })) ?? [] : []);
   useEffect(() => { retried.current = false; }, [mediaKey]);
   useEffect(() => {
     setFailure("");
@@ -81,6 +93,25 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
       setFailure(message);
     };
     win.__jmVideoError = report;
+    const choose = (session: number, key: string, fullscreen: boolean) => {
+      if (stopped || session !== id || key === mediaKey || !select.current) return;
+      fullscreenEpisode = fullscreen ? { key, expires: Date.now() + 30000 } : undefined;
+      select.current(key);
+    };
+    win.__jmVideoEpisode = choose;
+    const scroll = (session: number, delta: number) => {
+      if (stopped || session !== id || !Number.isFinite(delta)) return;
+      let parent = node.parentElement;
+      while (parent) {
+        if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(window.getComputedStyle(parent).overflowY)) {
+          parent.scrollTop += delta;
+          return;
+        }
+        parent = parent.parentElement;
+      }
+      window.scrollBy(0, delta);
+    };
+    win.__jmVideoScroll = scroll;
     const position = () => {
       raf = 0;
       if (stopped) return;
@@ -102,7 +133,11 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
       try {
         const cfg = isTauri() ? await invoke<{ socksProxy?: string }>("api_config_get") : null;
         if (stopped) return;
-        shell.openVideo?.(id, src, cfg?.socksProxy || "", title || "");
+        const fullscreen = !!fullscreenEpisode && fullscreenEpisode.key === mediaKey && fullscreenEpisode.expires > Date.now();
+        fullscreenEpisode = undefined;
+        const options = JSON.stringify({ ...getPlayerPrefs(), mediaKey, fullscreen, episodes: JSON.parse(episodes),
+          scope: window.location.href.includes("/video/community/") ? "post" : "video" });
+        shell.openVideo?.(id, src, cfg?.socksProxy || "", title || "", options);
         position();
       } catch {
         if (stopped) return;
@@ -113,6 +148,8 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
     return () => {
       stopped = true;
       if (win.__jmVideoError === report) delete win.__jmVideoError;
+      if (win.__jmVideoEpisode === choose) delete win.__jmVideoEpisode;
+      if (win.__jmVideoScroll === scroll) delete win.__jmVideoScroll;
       resize.disconnect();
       overlays.disconnect();
       cancelAnimationFrame(raf);
@@ -121,7 +158,7 @@ function NativePlayer(props: AcfanVideoPlayerProps & { useWeb: () => void }) {
       document.removeEventListener("visibilitychange", schedule);
       shell.closeVideo?.(id);
     };
-  }, [src, loading, error, title]);
+  }, [src, loading, error, title, mediaKey, episodes]);
 
   return (
     <div ref={frame} className="grid aspect-video w-full place-items-center bg-black px-4 text-center text-xs text-white">
